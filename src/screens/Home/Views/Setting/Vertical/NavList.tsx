@@ -42,13 +42,8 @@ const ListItem = memo(
       </View>
     )
   },
-  (prevProps, nextProps) => {
-    return !!(
-      prevProps.id === nextProps.id &&
-      prevProps.activeId != nextProps.id &&
-      nextProps.activeId != nextProps.id
-    )
-  }
+  // 只看高亮状态是否变化（折叠时 activeId 会变成 null）
+  (prevProps, nextProps) => (prevProps.activeId === prevProps.id) === (nextProps.activeId === nextProps.id)
 )
 
 export default ({
@@ -56,7 +51,7 @@ export default ({
   activeId,
 }: {
   onChangeId: (id: SettingScreenIds) => void
-  activeId: SettingScreenIds
+  activeId: SettingScreenIds | null
 }) => {
   const theme = useTheme()
 

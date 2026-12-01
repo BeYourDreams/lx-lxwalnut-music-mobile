@@ -145,6 +145,100 @@ export default memo(() => {
 
   return (
     <Section title={t('setting_sync')}>
+      {/* GitHub Gist 同步 */}
+      <SubTitle title="GitHub Gist 同步">
+        <CheckBoxItem
+          check={isEnableGist}
+          label="启用 GitHub Gist 同步"
+          onChange={enable => updateSetting({ 'sync.gist.enable': enable })}
+        />
+        <View style={{ opacity: isEnableGist ? 1 : 0.5 }}>
+          <View style={styles.btnRow}>
+            <Button onPress={() => void openUrl(GIST_TOKEN_URL)}>
+              ① 创建密钥（打开网页）
+            </Button>
+            <Button
+              onPress={() => void handleGistAction(testGistConnection)}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              {isGistBusy ? '请稍候...' : '② 测试连接'}
+            </Button>
+          </View>
+
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            创建时勾选 gist 权限，把生成的 token 填入下方。
+          </Text>
+          <InputItem
+            label="Token"
+            value={gistToken}
+            onChanged={(text, callback) => { updateSetting({ 'sync.gist.token': text }); callback(text) }}
+            placeholder="ghp_..."
+            secureTextEntry
+            editable={isEnableGist}
+          />
+          <InputItem
+            label="Gist ID"
+            value={gistId}
+            onChanged={(text, callback) => { updateSetting({ 'sync.gist.id': text }); callback(text) }}
+            placeholder="留空则自动复用已有的私有 Gist，没有时新建"
+            editable={isEnableGist}
+          />
+
+          <CheckBoxItem
+            check={isGistAutoSync}
+            label={`自动同步歌单、配置与音源（默认 ${GIST_DEFAULT_INTERVAL} 分钟）`}
+            onChange={enable => updateSetting({ 'sync.gist.autoSync': enable })}
+            disabled={!isEnableGist}
+          />
+          <InputItem
+            label={`同步间隔（分钟，最小 ${GIST_MIN_INTERVAL}）`}
+            value={String(gistInterval)}
+            onChanged={(text, callback) => {
+              const value = normalizeGistInterval(Number(text))
+              updateSetting({ 'sync.gist.interval': value })
+              callback(String(value))
+            }}
+            placeholder={String(GIST_DEFAULT_INTERVAL)}
+            keyboardType="numeric"
+            editable={isEnableGist && isGistAutoSync}
+          />
+
+          <View style={styles.btnRow}>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistUpload('config'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              上传配置与音源
+            </Button>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistDownload('config'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              下载配置与音源
+            </Button>
+          </View>
+
+          <View style={styles.btnRow}>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistUpload('lists'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              上传歌单
+            </Button>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistDownload('lists'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              下载歌单
+            </Button>
+          </View>
+
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            自动同步按文件时间戳判断：远端较新则覆盖本地，否则上传本地差异。Token 不会写入 Gist。
+          </Text>
+        </View>
+      </SubTitle>
+
       {/* WebDAV 设置部分 */}
       <SubTitle title="WebDAV 同步">
         <CheckBoxItem
@@ -221,100 +315,6 @@ export default memo(() => {
 
           <Text style={styles.lastSyncText} size={12} color={theme['c-font-label']}>
             上次歌单同步时间: {lastSyncTimeListsStr}
-          </Text>
-        </View>
-      </SubTitle>
-
-      {/* GitHub Gist 同步 */}
-      <SubTitle title="GitHub Gist 同步">
-        <CheckBoxItem
-          check={isEnableGist}
-          label="启用 GitHub Gist 同步"
-          onChange={enable => updateSetting({ 'sync.gist.enable': enable })}
-        />
-        <View style={{ opacity: isEnableGist ? 1 : 0.5 }}>
-          <View style={styles.btnRow}>
-            <Button onPress={() => void openUrl(GIST_TOKEN_URL)}>
-              ① 创建密钥（打开网页）
-            </Button>
-            <Button
-              onPress={() => void handleGistAction(testGistConnection)}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              {isGistBusy ? '请稍候...' : '② 测试连接'}
-            </Button>
-          </View>
-
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            创建时勾选 gist 权限，把生成的 token 填入下方。
-          </Text>
-          <InputItem
-            label="Token"
-            value={gistToken}
-            onChanged={(text, callback) => { updateSetting({ 'sync.gist.token': text }); callback(text) }}
-            placeholder="ghp_..."
-            secureTextEntry
-            editable={isEnableGist}
-          />
-          <InputItem
-            label="Gist ID"
-            value={gistId}
-            onChanged={(text, callback) => { updateSetting({ 'sync.gist.id': text }); callback(text) }}
-placeholder="留空则自动复用已有的私有 Gist，没有时新建"
-            editable={isEnableGist}
-          />
-
-          <CheckBoxItem
-            check={isGistAutoSync}
-            label={`自动同步歌单、配置与音源（默认 ${GIST_DEFAULT_INTERVAL} 分钟）`}
-            onChange={enable => updateSetting({ 'sync.gist.autoSync': enable })}
-            disabled={!isEnableGist}
-          />
-          <InputItem
-            label={`同步间隔（分钟，最小 ${GIST_MIN_INTERVAL}）`}
-            value={String(gistInterval)}
-            onChanged={(text, callback) => {
-              const value = normalizeGistInterval(Number(text))
-              updateSetting({ 'sync.gist.interval': value })
-              callback(String(value))
-            }}
-            placeholder={String(GIST_DEFAULT_INTERVAL)}
-            keyboardType="numeric"
-            editable={isEnableGist && isGistAutoSync}
-          />
-
-          <View style={styles.btnRow}>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistUpload('config'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              上传配置与音源
-            </Button>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistDownload('config'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              下载配置与音源
-            </Button>
-          </View>
-
-          <View style={styles.btnRow}>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistUpload('lists'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              上传歌单
-            </Button>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistDownload('lists'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              下载歌单
-            </Button>
-          </View>
-
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            自动同步按文件时间戳判断：远端较新则覆盖本地，否则上传本地差异。Token 不会写入 Gist。
           </Text>
         </View>
       </SubTitle>

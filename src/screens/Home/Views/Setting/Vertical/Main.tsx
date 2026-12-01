@@ -55,7 +55,7 @@ const ListItem = memo(
 export default () => {
   const t = useI18n()
   const theme = useTheme()
-  const [activeId, setActiveId] = useState<SettingScreenIds>(global.lx.settingActiveId)
+  const [activeId, setActiveId] = useState<SettingScreenIds | null>(global.lx.settingActiveId)
   const scrollRef = useRef<ScrollView>(null)
   const offsetsRef = useRef<Partial<Record<SettingScreenIds, number>>>({})
 
@@ -85,8 +85,10 @@ export default () => {
                 <TouchableOpacity
                   style={{ ...styles.sectionHeader, borderBottomColor: theme['c-border-background'] }}
                   onPress={() => {
-                    setActiveId(id)
-                    global.lx.settingActiveId = id
+                    // 再点一次已展开的标题即折叠
+                    const next = activeId === id ? null : id
+                    setActiveId(next)
+                    if (next) global.lx.settingActiveId = next
                   }}
                 >
                   <Text size={16} color={expanded ? theme['c-primary'] : theme['c-font']}>

@@ -33,4 +33,10 @@ for (const action of ['add', 'desktopLyric', 'comment']) {
 }
 assert.ok(favorite.includes('LIST_IDS.LOVE'), '一键收藏未写入我的收藏列表')
 
+
+// 数据同步：GitHub Gist 排在 WebDAV 之前；手风琴点击已展开项可折叠
+const syncPage = read('src/screens/Home/Views/Setting/settings/Sync/index.tsx')
+assert.ok(syncPage.indexOf('GitHub Gist 同步') < syncPage.indexOf('WebDAV 同步'), 'GitHub Gist 未放到第一位')
+assert.ok(settingMain.includes('activeId === id ? null : id'), '手风琴无法折叠')
+
 console.log('settings/playdetail wiring ok')
