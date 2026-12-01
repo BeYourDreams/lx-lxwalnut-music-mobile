@@ -142,6 +142,10 @@ const defaultSetting: LX.AppSetting = {
   'sync.gist.enable': false,
   'sync.gist.token': '',
   'sync.gist.id': '',
+  'sync.gist.autoSync': true,
+  'sync.gist.interval': 30,
+  'sync.gist.configSyncedAt': 0,
+  'sync.gist.listsSyncedAt': 0,
 
   'theme.id': 'green',
   'theme.lightId': 'green',

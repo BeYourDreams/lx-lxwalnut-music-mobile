@@ -25,6 +25,7 @@ import {
 import IsEnable from "@/screens/Home/Views/Setting/settings/Sync/IsEnable.tsx";
 import { manualGistUpload, manualGistDownload } from '@/core/sync/gistSync';
 import { testGistConnection } from '@/utils/gist';
+import { normalizeGistInterval, GIST_DEFAULT_INTERVAL, GIST_MIN_INTERVAL } from '@/core/sync/gistPayload';
 
 const GIST_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=LX%20Music%20Gist%20Sync';
 
@@ -42,6 +43,8 @@ export default memo(() => {
   const isEnableGist = useSettingValue('sync.gist.enable');
   const gistToken = useSettingValue('sync.gist.token');
   const gistId = useSettingValue('sync.gist.id');
+  const isGistAutoSync = useSettingValue('sync.gist.autoSync');
+  const gistInterval = useSettingValue('sync.gist.interval');
   
 
   const [isTesting, setIsTesting] = useState(false);
@@ -261,6 +264,25 @@ export default memo(() => {
             editable={isEnableGist}
           />
 
+          <CheckBoxItem
+            check={isGistAutoSync}
+            label={`自动同步歌单、配置与音源（默认 ${GIST_DEFAULT_INTERVAL} 分钟）`}
+            onChange={enable => updateSetting({ 'sync.gist.autoSync': enable })}
+            disabled={!isEnableGist}
+          />
+          <InputItem
+            label={`同步间隔（分钟，最小 ${GIST_MIN_INTERVAL}）`}
+            value={String(gistInterval)}
+            onChanged={(text, callback) => {
+              const value = normalizeGistInterval(Number(text))
+              updateSetting({ 'sync.gist.interval': value })
+              callback(String(value))
+            }}
+            placeholder={String(GIST_DEFAULT_INTERVAL)}
+            keyboardType="numeric"
+            editable={isEnableGist && isGistAutoSync}
+          />
+
           <View style={styles.btnRow}>
             <Button
               onPress={() => void handleGistAction(() => manualGistUpload('config'))}
@@ -292,7 +314,7 @@ export default memo(() => {
           </View>
 
           <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            上传会覆盖 Gist 中的对应文件，下载会覆盖本地数据。Token 不会写入 Gist。
+            自动同步按文件时间戳判断：远端较新则覆盖本地，否则上传本地差异。Token 不会写入 Gist。
           </Text>
         </View>
       </SubTitle>

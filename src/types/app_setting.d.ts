@@ -442,6 +442,10 @@ declare global {
       'sync.gist.enable': boolean;
       'sync.gist.token': string;
       'sync.gist.id': string;
+      'sync.gist.autoSync': boolean;
+      'sync.gist.interval': number; // 分钟，最小 10
+      'sync.gist.configSyncedAt': number;
+      'sync.gist.listsSyncedAt': number;
     }
   }
 }

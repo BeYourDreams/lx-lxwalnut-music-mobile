@@ -2,11 +2,13 @@ import { connectServer } from '@/plugins/sync'
 import { updateSetting } from '@/core/common'
 import { getSyncHost } from '@/plugins/sync/data'
 import {triggerWebDAVSync} from "@/core/sync/webdavSync.ts";
+import { initGistAutoSync } from '@/core/sync/gistSync'
 
 export default async (setting: LX.AppSetting) => {
   if (setting['sync.webdav.url']) {
     void triggerWebDAVSync();
   }
+  initGistAutoSync()
   if (!setting['sync.enable']) return
 
   const host = await getSyncHost()

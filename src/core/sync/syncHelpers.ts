@@ -12,6 +12,8 @@ const SENSITIVE_SETTING_KEYS: Array<keyof LX.AppSetting> = [
   'common.yt_cookie',
   'sync.webdav.password',
   'sync.gist.token',
+  'sync.gist.configSyncedAt',
+  'sync.gist.listsSyncedAt',
 ];
 
 export const filterSensitiveSettingsForSync = (settings: Partial<LX.AppSetting>) => {
