@@ -64,7 +64,7 @@ export const readGistFiles = async (names: string[]): Promise<Record<string, str
   if (!id) throw new Error('请先填写 Gist ID，或先上传一次自动创建')
   const gist = await request<GistResponse>('/gists/' + encodeURIComponent(id), 'GET')
   const token = settingState.setting['sync.gist.token']?.trim() ?? ''
-  const result
+  const result: Record<string, string | null> = {}
   for (const name of names) {
     const file = gist.files?.[name]
     if (!file) {
