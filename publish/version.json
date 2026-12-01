@@ -1,7 +1,11 @@
 {
-  "version": "26.12.01.1",
-  "desc": "### 新增\n- 接入 GitHub Gist 配置与歌单同步\n- 车载使用优化，移除横屏沉浸模式\n### 修复\n- restore settings Basic default export\n- 恢复设置页 NavMenu 组件导入，修复渲染报错\n- restore WyCookie login handler\n- 我的列表搜索改为列表内搜索，设置页手风琴与播放页按钮调整",
+  "version": "26.12.01.2",
+  "desc": "### 新增\n- Gist 定时同步歌单、配置与音源（默认30分钟，最小10分钟）\n- 接入 GitHub Gist 配置与歌单同步\n### 修复\n- 修复 Gist 读取结果未初始化导致的构建语法错误\n- restore settings Basic default export\n- 恢复设置页 NavMenu 组件导入，修复渲染报错\n- restore WyCookie login handler\n- 我的列表搜索改为列表内搜索，设置页手风琴与播放页按钮调整",
   "history": [
+    {
+      "version": "26.12.01.1",
+      "desc": "### 新增\n- 接入 GitHub Gist 配置与歌单同步\n- 车载使用优化，移除横屏沉浸模式\n### 修复\n- restore settings Basic default export\n- 恢复设置页 NavMenu 组件导入，修复渲染报错\n- restore WyCookie login handler\n- 我的列表搜索改为列表内搜索，设置页手风琴与播放页按钮调整"
+    },
     {
       "version": "26.11.20.1",
       "desc": "### 新增\n- 车载使用优化，移除横屏沉浸模式\n### 修复\n- 恢复设置页 NavMenu 组件导入，修复渲染报错\n- restore WyCookie login handler\n- 我的列表搜索改为列表内搜索，设置页手风琴与播放页按钮调整"
