@@ -12,6 +12,7 @@ const SENSITIVE_SETTING_KEYS: Array<keyof LX.AppSetting> = [
   'common.yt_cookie',
   'sync.webdav.password',
   'sync.gist.token',
+  'sync.gist.id', // Gist ID 是本机指针，同步/恢复时不能覆盖
   'sync.gist.configSyncedAt',
   'sync.gist.listsSyncedAt',
 ];

@@ -1,11 +1,14 @@
 import settingState from '@/store/setting/state'
 import { updateSetting } from '@/core/common'
+import { findSyncGistId, GIST_DESCRIPTION } from '@/core/sync/gistPayload'
 
 const API_ROOT = 'https://api.github.com'
 const USER_AGENT = 'LX-Music-Mobile'
 
 interface GistResponse {
   id: string
+  description?: string | null
+  updated_at?: string
   files?: Record<string, { content?: string; truncated?: boolean; raw_url?: string }>
 }
 
@@ -40,16 +43,25 @@ export const testGistConnection = async () => {
   await request('/gists?per_page=1', 'GET')
 }
 
-/** 没有配置 Gist ID 时自动创建私有 Gist，并把 ID 存回设置。 */
+/** 本机记录的 ID；没有时从账号里找回旧 gist 并记住，返回 '' 表示还没有 gist。 */
+export const resolveGistId = async (): Promise<string> => {
+  const savedId = normalizeGistId(settingState.setting['sync.gist.id'] || '')
+  if (savedId) return savedId
+  const foundId = findSyncGistId(await request<GistResponse[]>('/gists?per_page=100', 'GET'))
+  if (foundId) updateSetting({ 'sync.gist.id': foundId })
+  return foundId
+}
+
+/** 没有可用 Gist ID 时先找回旧 gist，找不到才自动创建私有 Gist，并把 ID 存回设置。 */
 export const writeGistFiles = async (files: Record<string, string>) => {
   const filesPayload = Object.fromEntries(
     Object.entries(files).map(([name, content]) => [name, { content }])
   )
-  let id = normalizeGistId(settingState.setting['sync.gist.id'] || '')
+  let id = await resolveGistId()
   const gist = id
     ? await request<GistResponse>('/gists/' + encodeURIComponent(id), 'PATCH', { files: filesPayload })
     : await request<GistResponse>('/gists', 'POST', {
-        description: 'LX Music Mobile sync',
+        description: GIST_DESCRIPTION,
         public: false,
         files: filesPayload,
       })
@@ -59,9 +71,9 @@ export const writeGistFiles = async (files: Record<string, string>) => {
   }
 }
 
-export const readGistFiles = async (names: string[]): Promise<Record<string, string | null>> => {
-  const id = normalizeGistId(settingState.setting['sync.gist.id'] || '')
-  if (!id) throw new Error('请先填写 Gist ID，或先上传一次自动创建')
+export const readGistFiles = async (names: string[]): Promise<Record<string, string | null> | null> => {
+  const id = await resolveGistId()
+  if (!id) return null
   const gist = await request<GistResponse>('/gists/' + encodeURIComponent(id), 'GET')
   const token = settingState.setting['sync.gist.token']?.trim() ?? ''
   const result: Record<string, string | null> = {}

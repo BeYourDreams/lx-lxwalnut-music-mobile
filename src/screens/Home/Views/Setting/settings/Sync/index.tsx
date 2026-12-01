@@ -260,7 +260,7 @@ export default memo(() => {
             label="Gist ID"
             value={gistId}
             onChanged={(text, callback) => { updateSetting({ 'sync.gist.id': text }); callback(text) }}
-            placeholder="留空则首次上传时自动创建私有 Gist"
+placeholder="留空则自动复用已有的私有 Gist，没有时新建"
             editable={isEnableGist}
           />
 

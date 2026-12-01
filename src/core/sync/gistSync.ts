@@ -106,7 +106,7 @@ export async function manualGistDownload(kind: GistKind) {
   toast('开始下载...')
   try {
     const files = await readGistFiles([GIST_FILES[kind]])
-    const envelope = readGistEnvelope<any>(files[GIST_FILES[kind]])
+    const envelope = readGistEnvelope<any>(files?.[GIST_FILES[kind]])
     if (!envelope || !isValidData(kind, envelope.data)) {
       throw new Error('Gist 中没有有效的' + KIND_NAMES[kind] + '数据')
     }
@@ -128,9 +128,7 @@ export async function autoSyncGist() {
   isSyncing = true
   const cursors: Partial<LX.AppSetting> = {}
   try {
-    const files = settingState.setting['sync.gist.id']?.trim()
-      ? await readGistFiles([GIST_CONFIG_FILE, GIST_LISTS_FILE])
-      : {}
+    const files = (await readGistFiles([GIST_CONFIG_FILE, GIST_LISTS_FILE])) ?? {}
     const uploads: Record<string, string> = {}
     for (const kind of ['config', 'lists'] as const) {
       const rawEnvelope = readGistEnvelope(files[GIST_FILES[kind]])
