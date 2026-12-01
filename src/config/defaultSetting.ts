@@ -139,6 +139,9 @@ const defaultSetting: LX.AppSetting = {
   'webdav.downloadPath': '',
   'sync.webdav.path': '/LX_Music/',
   'sync.webdav.lastSyncTimeLists': 0,
+  'sync.gist.enable': false,
+  'sync.gist.token': '',
+  'sync.gist.id': '',
 
   'theme.id': 'green',
   'theme.lightId': 'green',

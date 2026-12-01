@@ -439,6 +439,9 @@ declare global {
       'webdav.downloadPath': string;
       'sync.webdav.path': string;
       'sync.webdav.lastSyncTimeLists': number;
+      'sync.gist.enable': boolean;
+      'sync.gist.token': string;
+      'sync.gist.id': string;
     }
   }
 }

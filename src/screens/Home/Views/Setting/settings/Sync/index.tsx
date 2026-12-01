@@ -9,7 +9,7 @@ import History from './History';
 import { useI18n } from '@/lang';
 import { useSettingValue } from '@/store/setting/hook';
 import { updateSetting } from '@/core/common';
-import { createStyle, toast } from '@/utils/tools';
+import { createStyle, toast, openUrl } from '@/utils/tools';
 import { dateFormat } from '@/utils/common';
 import { useTheme } from '@/store/theme/hook';
 import Text from '@/components/common/Text';
@@ -23,6 +23,10 @@ import {
   manualDownloadLists,
 } from '@/core/sync/webdavSync';
 import IsEnable from "@/screens/Home/Views/Setting/settings/Sync/IsEnable.tsx";
+import { manualGistUpload, manualGistDownload } from '@/core/sync/gistSync';
+import { testGistConnection } from '@/utils/gist';
+
+const GIST_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=LX%20Music%20Gist%20Sync';
 
 export default memo(() => {
   const t = useI18n();
@@ -35,6 +39,10 @@ export default memo(() => {
   const webdavPath = useSettingValue('sync.webdav.path');
   
   const lastSyncTimeLists = useSettingValue('sync.webdav.lastSyncTimeLists');
+  const isEnableGist = useSettingValue('sync.gist.enable');
+  const gistToken = useSettingValue('sync.gist.token');
+  const gistId = useSettingValue('sync.gist.id');
+  
 
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -43,6 +51,7 @@ export default memo(() => {
   const [isUploadingLists, setIsUploadingLists] = useState(false);
   const [isDownloadingLists, setIsDownloadingLists] = useState(false);
   const [host, setHost] = useState('');
+  const [isGistBusy, setIsGistBusy] = useState(false);
 
   useEffect(() => {
     void getSyncHost().then(setHost);
@@ -114,6 +123,16 @@ export default memo(() => {
     setIsDownloadingLists(false);
   }, [isDownloadingLists]);
 
+
+  const handleGistAction = async (action: () => Promise<void>) => {
+    if (isGistBusy) return;
+    setIsGistBusy(true);
+    try {
+      await action();
+    } finally {
+      setIsGistBusy(false);
+    }
+  };
 
   const handleWebdavSettingChanged = (key: keyof LX.AppSetting) => (text: string, callback: (value: string) => void) => {
     updateSetting({ [key]: text });
@@ -203,6 +222,81 @@ export default memo(() => {
         </View>
       </SubTitle>
 
+      {/* GitHub Gist 同步 */}
+      <SubTitle title="GitHub Gist 同步">
+        <CheckBoxItem
+          check={isEnableGist}
+          label="启用 GitHub Gist 同步"
+          onChange={enable => updateSetting({ 'sync.gist.enable': enable })}
+        />
+        <View style={{ opacity: isEnableGist ? 1 : 0.5 }}>
+          <View style={styles.btnRow}>
+            <Button onPress={() => void openUrl(GIST_TOKEN_URL)}>
+              ① 创建密钥（打开网页）
+            </Button>
+            <Button
+              onPress={() => void handleGistAction(testGistConnection)}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              {isGistBusy ? '请稍候...' : '② 测试连接'}
+            </Button>
+          </View>
+
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            创建时勾选 gist 权限，把生成的 token 填入下方。
+          </Text>
+          <InputItem
+            label="Token"
+            value={gistToken}
+            onChanged={(text, callback) => { updateSetting({ 'sync.gist.token': text }); callback(text) }}
+            placeholder="ghp_..."
+            secureTextEntry
+            editable={isEnableGist}
+          />
+          <InputItem
+            label="Gist ID"
+            value={gistId}
+            onChanged={(text, callback) => { updateSetting({ 'sync.gist.id': text }); callback(text) }}
+            placeholder="留空则首次上传时自动创建私有 Gist"
+            editable={isEnableGist}
+          />
+
+          <View style={styles.btnRow}>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistUpload('config'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              上传配置与音源
+            </Button>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistDownload('config'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              下载配置与音源
+            </Button>
+          </View>
+
+          <View style={styles.btnRow}>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistUpload('lists'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              上传歌单
+            </Button>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistDownload('lists'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              下载歌单
+            </Button>
+          </View>
+
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            上传会覆盖 Gist 中的对应文件，下载会覆盖本地数据。Token 不会写入 Gist。
+          </Text>
+        </View>
+      </SubTitle>
+
       {/* 原有的同步功能 */}
       <IsEnable host={host} setHost={setHost} />
       <History setHost={setHost} />
@@ -220,5 +314,9 @@ const styles = createStyle({
   lastSyncText: {
     paddingLeft: 25,
     marginTop: 5,
+  },
+  tipText: {
+    paddingLeft: 25,
+    marginBottom: 10,
   },
 });
