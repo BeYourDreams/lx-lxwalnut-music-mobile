@@ -93,11 +93,14 @@ jobs:
       - name: Ensure swap
         shell: bash
         run: |
-          if ! swapon --show | grep -q .; then
+          # runner 自带的 swap 可能只有几 G，gradle 守护进程仍会被 OOM killer 杀掉，补足到 10G
+          have=$(swapon --show --bytes --noheadings | awk '{s+=$3} END{print s+0}')
+          if [ "$have" -lt 10737418240 ] && [ ! -f /swapfile ]; then
             sudo fallocate -l 10G /swapfile && sudo chmod 600 /swapfile
             sudo mkswap /swapfile && sudo swapon /swapfile
           fi
           free -h
+          swapon --show
 
       - name: Build Packages
         env:
@@ -109,8 +112,8 @@ jobs:
           cd android
           echo ${{ secrets.MYAPP_KEYSTORE_BASE64 }} | base64 --decode > app/${{ secrets.MYAPP_UPLOAD_STORE_FILE }}
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon -PMYAPP_UPLOAD_STORE_FILE='${{ secrets.MYAPP_UPLOAD_STORE_FILE }}' -PMYAPP_UPLOAD_KEY_ALIAS='${{ secrets.MYAPP_UPLOAD_KEY_ALIAS }}' -PMYAPP_UPLOAD_STORE_PASSWORD='${{ secrets.MYAPP_UPLOAD_STORE_PASSWORD }}' -PMYAPP_UPLOAD_KEY_PASSWORD='${{ secrets.MYAPP_UPLOAD_KEY_PASSWORD }}'
-          rm -f app/${{ secrets.MYAPP_UPLOAD_STORE_FILE }}
+          ./gradlew assembleRelease --no-daemon --max-workers=2 -PMYAPP_UPLOAD_STORE_FILE='${{ secrets.MYAPP_UPLOAD_STORE_FILE }}' -PMYAPP_UPLOAD_KEY_ALIAS='${{ secrets.MYAPP_UPLOAD_KEY_ALIAS }}' -PMYAPP_UPLOAD_STORE_PASSWORD='${{ secrets.MYAPP_UPLOAD_STORE_PASSWORD }}' -PMYAPP_UPLOAD_KEY_PASSWORD='${{ secrets.MYAPP_UPLOAD_KEY_PASSWORD }}'
+
 
       - name: Create git tag
         env:
