@@ -43,6 +43,11 @@ const excludedKeys = helper.slice(
 assert.ok(excludedKeys.includes("'sync.gist.id'"), 'Gist ID 未从同步设置中排除')
 const gistSync = fs.readFileSync(new URL('./src/core/sync/gistSync.ts', import.meta.url), 'utf8')
 assert.ok(gistSync.includes('updateSetting(filterSensitiveSettingsForSync(data.settings))'), '下载设置时未过滤本地配置')
+assert.ok(gistSync.includes("action === 'download' && autoDownload"), '自动下载开关未生效')
+assert.ok(gistSync.includes("action === 'upload' && autoUpload"), '自动上传开关未生效')
+const defaultSetting = fs.readFileSync(new URL('./src/config/defaultSetting.ts', import.meta.url), 'utf8')
+assert.ok(defaultSetting.includes("'sync.gist.autoUpload': true"), '缺少自动上传默认值')
+assert.ok(defaultSetting.includes("'sync.gist.autoDownload': true"), '缺少自动下载默认值')
 
 // ID 被清空后可从账号里找回本应用的 gist，忽略无关 gist，并取最近更新的
 const oldGist = { id: 'old', description: GIST_DESCRIPTION, files: { [GIST_CONFIG_FILE]: {} }, updated_at: '2024-01-01' }

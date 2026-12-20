@@ -43,7 +43,8 @@ export default memo(() => {
   const isEnableGist = useSettingValue('sync.gist.enable');
   const gistToken = useSettingValue('sync.gist.token');
   const gistId = useSettingValue('sync.gist.id');
-  const isGistAutoSync = useSettingValue('sync.gist.autoSync');
+  const isGistAutoUpload = useSettingValue('sync.gist.autoUpload');
+  const isGistAutoDownload = useSettingValue('sync.gist.autoDownload');
   const gistInterval = useSettingValue('sync.gist.interval');
   
 
@@ -185,9 +186,15 @@ export default memo(() => {
           />
 
           <CheckBoxItem
-            check={isGistAutoSync}
-            label={`自动同步歌单、配置与音源（默认 ${GIST_DEFAULT_INTERVAL} 分钟）`}
-            onChange={enable => updateSetting({ 'sync.gist.autoSync': enable })}
+            check={isGistAutoUpload}
+            label="自动上传歌单、配置与音源"
+            onChange={enable => updateSetting({ 'sync.gist.autoUpload': enable })}
+            disabled={!isEnableGist}
+          />
+          <CheckBoxItem
+            check={isGistAutoDownload}
+            label="自动下载歌单、配置与音源"
+            onChange={enable => updateSetting({ 'sync.gist.autoDownload': enable })}
             disabled={!isEnableGist}
           />
           <InputItem
@@ -200,9 +207,12 @@ export default memo(() => {
             }}
             placeholder={String(GIST_DEFAULT_INTERVAL)}
             keyboardType="numeric"
-            editable={isEnableGist && isGistAutoSync}
+            editable={isEnableGist && (isGistAutoUpload || isGistAutoDownload)}
           />
 
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            手动上传
+          </Text>
           <View style={styles.btnRow}>
             <Button
               onPress={() => void handleGistAction(() => manualGistUpload('config'))}
@@ -211,19 +221,22 @@ export default memo(() => {
               上传配置与音源
             </Button>
             <Button
-              onPress={() => void handleGistAction(() => manualGistDownload('config'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              下载配置与音源
-            </Button>
-          </View>
-
-          <View style={styles.btnRow}>
-            <Button
               onPress={() => void handleGistAction(() => manualGistUpload('lists'))}
               disabled={!isEnableGist || !gistToken || isGistBusy}
             >
               上传歌单
+            </Button>
+          </View>
+
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            手动下载
+          </Text>
+          <View style={styles.btnRow}>
+            <Button
+              onPress={() => void handleGistAction(() => manualGistDownload('config'))}
+              disabled={!isEnableGist || !gistToken || isGistBusy}
+            >
+              下载配置与音源
             </Button>
             <Button
               onPress={() => void handleGistAction(() => manualGistDownload('lists'))}
@@ -234,7 +247,7 @@ export default memo(() => {
           </View>
 
           <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            自动同步按文件时间戳判断：远端较新则覆盖本地，否则上传本地差异。Token 不会写入 Gist。
+            自动同步按文件时间戳判断：远端较新且开启自动下载时覆盖本地，本地有差异且开启自动上传时上传。Token 不会写入 Gist。
           </Text>
         </View>
       </SubTitle>

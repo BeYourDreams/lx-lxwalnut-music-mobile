@@ -132,7 +132,11 @@ export const initSetting = async () => {
     }
   }
 
-  // console.log(setting)
+  // 旧版单一自动同步开关迁移为自动上传/下载两个开关
+  const legacyAutoSync = (setting as Record<string, any> | null)?.['sync.gist.autoSync']
+  if (setting && typeof legacyAutoSync === 'boolean') {
+    setting = { ...setting, 'sync.gist.autoUpload': legacyAutoSync, 'sync.gist.autoDownload': legacyAutoSync }
+  }
   const updatedSetting = updateSetting(setting, true)
   void saveData(storageDataPrefix.setting, updatedSetting.setting)
 

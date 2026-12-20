@@ -122,7 +122,10 @@ export async function manualGistDownload(kind: GistKind) {
 /** 自动同步：远端时间戳比上次同步新则下载，否则上传本地差异。静默执行，错误只写日志。 */
 export async function autoSyncGist() {
   const setting = settingState.setting
-  if (!setting['sync.gist.enable'] || !setting['sync.gist.autoSync'] || !setting['sync.gist.token']?.trim()) return
+  if (!setting['sync.gist.enable'] || !setting['sync.gist.token']?.trim()) return
+  const autoUpload = setting['sync.gist.autoUpload']
+  const autoDownload = setting['sync.gist.autoDownload']
+  if (!autoUpload && !autoDownload) return
   if (isSyncing) return
 
   isSyncing = true
@@ -136,10 +139,10 @@ export async function autoSyncGist() {
       const syncedAt = settingState.setting[SYNCED_AT_KEYS[kind]] ?? 0
       const localData = await getLocalData(kind)
       const action = resolveGistSyncAction(envelope, syncedAt, localData)
-      if (action === 'download') {
+      if (action === 'download' && autoDownload) {
         await applyData(kind, envelope!.data)
         cursors[SYNCED_AT_KEYS[kind]] = envelope!.lastModified
-      } else if (action === 'upload') {
+      } else if (action === 'upload' && autoUpload) {
         const payload = buildGistPayload(localData)
         uploads[GIST_FILES[kind]] = JSON.stringify(payload)
         cursors[SYNCED_AT_KEYS[kind]] = payload.lastModified
@@ -158,7 +161,8 @@ export const restartGistAutoSync = () => {
   if (timer) clearInterval(timer)
   timer = null
   const setting = settingState.setting
-  if (!setting['sync.gist.enable'] || !setting['sync.gist.autoSync'] || !setting['sync.gist.token']?.trim()) return
+  if (!setting['sync.gist.enable'] || !setting['sync.gist.token']?.trim()) return
+  if (!setting['sync.gist.autoUpload'] && !setting['sync.gist.autoDownload']) return
   timer = setInterval(() => { void autoSyncGist() }, normalizeGistInterval(setting['sync.gist.interval']) * 60_000)
 }
 
