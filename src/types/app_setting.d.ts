@@ -441,6 +441,7 @@ declare global {
       'sync.webdav.lastSyncTimeLists': number;
       'sync.gist.enable': boolean;
       'sync.gist.token': string;
+      'sync.gist.apiRoot': string;
       'sync.gist.id': string;
       'sync.gist.autoUpload': boolean;
       'sync.gist.autoDownload': boolean;

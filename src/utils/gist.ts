@@ -5,6 +5,19 @@ import { findSyncGistId, GIST_DESCRIPTION } from '@/core/sync/gistPayload'
 const API_ROOT = 'https://api.github.com'
 const USER_AGENT = 'LX-Music-Mobile'
 
+const getCustomApiRoot = () => settingState.setting['sync.gist.apiRoot']?.trim().replace(/\/+$/, '') || ''
+
+/** 自定义加速源优先，失败降级直连 */
+const getApiRoots = () => {
+  const custom = getCustomApiRoot()
+  return custom && custom !== API_ROOT ? [custom, API_ROOT] : [API_ROOT]
+}
+
+const getProxyPrefix = () => {
+  const custom = getCustomApiRoot()
+  return custom.endsWith(API_ROOT) ? custom.slice(0, -API_ROOT.length) : ''
+}
+
 interface GistResponse {
   id: string
   description?: string | null
@@ -17,26 +30,34 @@ const normalizeGistId = (id: string) => id.trim().replace(/[?#].*$/, '').replace
 const request = async <T>(path: string, method: 'GET' | 'POST' | 'PATCH', body?: object): Promise<T> => {
   const token = settingState.setting['sync.gist.token']?.trim()
   if (!token) throw new Error('请先填写 GitHub Token')
-  const response = await fetch(API_ROOT + path, {
-    method,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: 'Bearer ' + token,
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': USER_AGENT,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  let result: any = null
-  try {
-    result = await response.json()
-  } catch {}
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) throw new Error('Token 无效或缺少 gist 权限')
-    throw new Error(result?.message || '请求失败 (' + response.status + ')')
+  let lastError: unknown
+  for (const root of getApiRoots()) {
+    try {
+      const response = await fetch(root + path, {
+        method,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: 'Bearer ' + token,
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': USER_AGENT,
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      let result: any = null
+      try {
+        result = await response.json()
+      } catch {}
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) throw new Error('Token 无效或缺少 gist 权限')
+        throw new Error(result?.message || '请求失败 (' + response.status + ')')
+      }
+      return result as T
+    } catch (err) {
+      lastError = err
+    }
   }
-  return result as T
+  throw lastError
 }
 
 export const testGistConnection = async () => {
@@ -85,11 +106,24 @@ export const readGistFiles = async (names: string[]): Promise<Record<string, str
     }
     let content = file.content ?? ''
     if (file.truncated && file.raw_url) {
-      const response = await fetch(file.raw_url, {
-        headers: { Authorization: 'Bearer ' + token, 'User-Agent': USER_AGENT },
-      })
-      if (!response.ok) throw new Error('读取 Gist 文件失败 (' + response.status + ')')
-      content = await response.text()
+      const prefix = getProxyPrefix()
+      const urls = prefix ? [prefix + file.raw_url, file.raw_url] : [file.raw_url]
+      let text: string | null = null
+      let lastError: unknown
+      for (const url of urls) {
+        try {
+          const response = await fetch(url, {
+            headers: { Authorization: 'Bearer ' + token, 'User-Agent': USER_AGENT },
+          })
+          if (!response.ok) throw new Error('读取 Gist 文件失败 (' + response.status + ')')
+          text = await response.text()
+          break
+        } catch (err) {
+          lastError = err
+        }
+      }
+      if (text === null) throw lastError
+      content = text
     }
     result[name] = content
   }

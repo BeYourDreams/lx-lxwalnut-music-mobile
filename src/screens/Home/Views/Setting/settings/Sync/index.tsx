@@ -42,6 +42,7 @@ export default memo(() => {
   const lastSyncTimeLists = useSettingValue('sync.webdav.lastSyncTimeLists');
   const isEnableGist = useSettingValue('sync.gist.enable');
   const gistToken = useSettingValue('sync.gist.token');
+  const gistApiRoot = useSettingValue('sync.gist.apiRoot');
   const gistId = useSettingValue('sync.gist.id');
   const isGistAutoUpload = useSettingValue('sync.gist.autoUpload');
   const isGistAutoDownload = useSettingValue('sync.gist.autoDownload');
@@ -177,6 +178,16 @@ export default memo(() => {
             secureTextEntry
             editable={isEnableGist}
           />
+          <InputItem
+            label="加速源（可选）"
+            value={gistApiRoot}
+            onChanged={(text, callback) => { updateSetting({ 'sync.gist.apiRoot': text }); callback(text) }}
+            placeholder="留空直连 https://api.github.com，例如 https://gh-proxy.org/https://api.github.com"
+            editable={isEnableGist}
+          />
+          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
+            加速源不可用时自动回退直连；需支持转发 Authorization 请求头与 JSON body。
+          </Text>
           <InputItem
             label="Gist ID"
             value={gistId}

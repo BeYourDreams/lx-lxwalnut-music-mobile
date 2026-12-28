@@ -141,6 +141,7 @@ const defaultSetting: LX.AppSetting = {
   'sync.webdav.lastSyncTimeLists': 0,
   'sync.gist.enable': false,
   'sync.gist.token': '',
+  'sync.gist.apiRoot': '',
   'sync.gist.id': '',
   'sync.gist.autoUpload': true,
   'sync.gist.autoDownload': true,
