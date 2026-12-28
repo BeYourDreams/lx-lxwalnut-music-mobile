@@ -77,3 +77,4 @@ lx-netease-music-mobile.zip
 
 # npm git-dependency cache dirs
 /react-native-track-player-*/
+/.serena

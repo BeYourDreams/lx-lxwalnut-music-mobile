@@ -10,9 +10,10 @@ import { log, setUserApiList, setUserApiStatus } from '@/core/userApi'
 import settingState from '@/store/setting/state'
 import BackgroundTimer from 'react-native-background-timer'
 import { fetchData } from './request'
-import { getUserApiList } from '@/utils/data'
-import { confirmDialog, openUrl, tipDialog } from '@/utils/tools'
-import { autoCheckAndUpdateUserApis } from '@/core/userApiUpdate'
+import { getUserApiList, parseUserApiScriptInfo } from '@/utils/data'
+import { confirmDialog, tipDialog } from '@/utils/tools'
+import { applyUserApiUpdate, autoCheckAndUpdateUserApis, fetchUserApiScript, type UserApiUpdateInfo } from '@/core/userApiUpdate'
+import { compareVer } from '@/utils'
 
 export default async (setting: LX.AppSetting) => {
   const userApiRequestMap = new Map<
@@ -215,26 +216,44 @@ export default async (setting: LX.AppSetting) => {
     }
     if (!global.lx.apiInitPromise[1]) global.lx.apiInitPromise[2](status)
   }
-  const showUpdateAlert = ({ name, log, updateUrl }: UpdateInfoParams) => {
-    if (updateUrl) {
-      void confirmDialog({
-        message: `${global.i18n.t('user_api_update_alert', { name })}\n${log}`,
-        // selection: true,
-        // showCancel: true,
-        confirmButtonText: global.i18n.t('user_api_update_alert_open_url'),
-        cancelButtonText: global.i18n.t('close'),
-      }).then((confirm) => {
-        if (!confirm) return
-        setTimeout(() => {
-          void openUrl(updateUrl)
-        }, 300)
-      })
-    } else {
+  const showUpdateAlert = async ({ name, log: alertLog, updateUrl }: UpdateInfoParams) => {
+    if (!updateUrl) {
       void tipDialog({
-        message: `${global.i18n.t('user_api_update_alert', { name })}\n${log}`,
-        // selection: true,
+        message: `${global.i18n.t('user_api_update_alert', { name })}\n${alertLog}`,
         btnText: global.i18n.t('ok'),
       })
+      return
+    }
+    // 先获取更新地址处的脚本，确认存在新版本后再弹窗询问是否更新
+    let update: UserApiUpdateInfo | null = null
+    try {
+      const script = await fetchUserApiScript(updateUrl)
+      const scriptInfo = parseUserApiScriptInfo(script)
+      const version = scriptInfo.version || ''
+      const info = (await getUserApiList()).find((i) => i.name == name)
+      if (info && version && compareVer(info.version || '0.0.0', version) == -1) {
+        update = {
+          info: { ...info, ...scriptInfo, id: info.id, allowShowUpdateAlert: info.allowShowUpdateAlert, updateUrl },
+          script,
+          version,
+          log: scriptInfo.description || alertLog,
+        }
+      }
+    } catch (err: any) {
+      log.warn(`fetch user api ${name} update from ${updateUrl} failed: ${err.message}`)
+      return
+    }
+    if (!update) return
+    const confirm = await confirmDialog({
+      message: `${global.i18n.t('user_api_update_confirm_tip', { name, version: update.version })}\n${update.log}`,
+      confirmButtonText: global.i18n.t('user_api_update_btn'),
+      cancelButtonText: global.i18n.t('close'),
+    })
+    if (!confirm) return
+    try {
+      await applyUserApiUpdate(update)
+    } catch (err: any) {
+      log.warn(`update user api ${name} from ${updateUrl} failed: ${err.message}`)
     }
   }
 

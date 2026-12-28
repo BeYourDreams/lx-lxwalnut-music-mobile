@@ -523,6 +523,61 @@ export const getNextPlayMusicInfo = async (): Promise<LX.Player.PlayMusicInfo | 
   return nextPlayMusicInfo
 }
 
+/**
+ * 获取接下来的 count 首（第一首与 getNextPlayMusicInfo 一致，后续按播放模式顺序补充）
+ */
+export const getNextPlayMusicInfos = async (
+  count: number
+): Promise<LX.Player.PlayMusicInfo[]> => {
+  const result: LX.Player.PlayMusicInfo[] = []
+  if (count <= 0) return result
+  if (playerState.tempPlayList.length) {
+    return playerState.tempPlayList.slice(0, count)
+  }
+  if (playerState.playMusicInfo.musicInfo == null) return result
+
+  // 第一首与播放侧一致
+  const first = await getNextPlayMusicInfo()
+  if (first) result.push(first)
+  if (result.length >= count) return result
+
+  // 继续取接下来的歌曲
+  const playInfo = playerState.playInfo
+  const currentListId = playInfo.playerListId
+  if (!first || !currentListId) return result
+  const currentList = getList(currentListId)
+  const { filteredList, playerIndex } = await filterList({
+    listId: currentListId,
+    list: currentList,
+    playedList: playerState.playedList,
+    playerMusicInfo: currentList[playInfo.playerPlayIndex],
+    isNext: true,
+  })
+  if (!filteredList.length || playerIndex == -1) return result
+
+  const togglePlayMethod = settingState.setting['player.togglePlayMethod']
+  for (let i = 1; i < count && result.length < count; i++) {
+    let idx = -1
+    if (togglePlayMethod === 'listLoop' || togglePlayMethod === 'heartbeat') {
+      idx = (playerIndex + i) % filteredList.length
+    } else if (togglePlayMethod === 'list') {
+      if (playerIndex + i >= filteredList.length) break
+      idx = playerIndex + i
+    } else if (togglePlayMethod === 'random') {
+      for (let t = 0; t < 50 && idx < 0; t++) {
+        const c = getRandom(0, filteredList.length)
+        if (!result.some((r) => r.musicInfo.id === filteredList[c].id)) idx = c
+      }
+    } else {
+      break
+    }
+    if (idx < 0 || idx >= filteredList.length) break
+    if (result.some((r) => r.musicInfo.id === filteredList[idx].id)) continue
+    result.push({ musicInfo: filteredList[idx], listId: currentListId, isTempPlay: false })
+  }
+  return result
+}
+
 const handlePlayNext = async (playMusicInfo: LX.Player.PlayMusicInfo) => {
   setPlayMusicInfo(playMusicInfo.listId, playMusicInfo.musicInfo, playMusicInfo.isTempPlay)
   await handlePlay()
