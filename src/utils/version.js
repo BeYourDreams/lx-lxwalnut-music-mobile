@@ -10,21 +10,17 @@ const [, owner, repo] = (repository.url.match(/github\.com\/([^/]+)\/([^/]+?)(?:
 
 const abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86', 'universal']
 
-// 优先用国内可达的 jsdelivr（raw.githubusercontent.com 在国内常被墙，放最后兜底）。
-// jsdelivr 的 gh 路径无 @分支时默认解析 master，本项目默认分支是 main——
-// 必须显式写 @main，否则 jsdelivr 三个源全 404（导致更新检查失败）。
-// 最后兜底用 GitHub Releases API：直接读最新 release（tag_name→version，body→desc），
-// 不依赖 CDN 分支/缓存。
-// 国内镜像（jsmirror/staticdn）优先，jsdelivr 其次，api.github.com 与 raw 兜底。
-// 所有 CDN 都是 /gh/OWNER/REPO@ref/... 格式，必须带 owner。
+// gh 加速源：优先走代理读 raw version.json 与 GitHub Releases API，避开 jsdelivr CDN 缓存导致的更新延迟。
+// 逐个降级，全部失败再回落到 CDN 与直连。
+const GH_PROXY_MIRRORS = ['https://gh-proxy.org/', 'https://gh-proxy.com/', 'https://ghproxy.net/']
+const RAW_VERSION_URL = `https://raw.githubusercontent.com/${owner}/${repo}/main/publish/version.json`
+const RELEASE_API_URL = `https://api.github.com/repos/${owner}/${repo}/releases/latest`
 const address = [
-  [`https://cdn.jsmirror.com/gh/${owner}/${repo}@main/publish/version.json`, 'direct'],
+  ...GH_PROXY_MIRRORS.map(prefix => [`${prefix}${RAW_VERSION_URL}`, 'direct']),
+  ...GH_PROXY_MIRRORS.map(prefix => [`${prefix}${RELEASE_API_URL}`, 'release']),
   [`https://cdn.jsdelivr.net/gh/${owner}/${repo}@main/publish/version.json`, 'direct'],
-  [`https://fastly.jsdelivr.net/gh/${owner}/${repo}@main/publish/version.json`, 'direct'],
-  [`https://gcore.jsdelivr.net/gh/${owner}/${repo}@main/publish/version.json`, 'direct'],
-  [`https://raw.staticdn.net/gh/${owner}/${repo}@main/publish/version.json`, 'direct'],
-  [`https://api.github.com/repos/${owner}/${repo}/releases/latest`, 'release'],
-  [`https://raw.githubusercontent.com/${owner}/${repo}/main/publish/version.json`, 'direct'],
+  [RAW_VERSION_URL, 'direct'],
+  [RELEASE_API_URL, 'release'],
 ]
 
 const request = async (url, retryNum = 0) => {
@@ -32,11 +28,11 @@ const request = async (url, retryNum = 0) => {
     httpGet(
       url,
       {
-        timeout: 10000,
+        timeout: 8000,
       },
       (err, resp, body) => {
         if (err || resp.statusCode != 200) {
-          ++retryNum >= 3
+          ++retryNum >= 1
             ? reject(err || new Error(resp.statusMessage || resp.statusCode))
             : request(url, retryNum).then(resolve).catch(reject)
         } else resolve(body)
@@ -113,9 +109,9 @@ let downloadJobId = null
 const noop = (total, download) => {}
 let apkSavePath
 
-// APK 体积大（几十 MB），github.com 直连国内极慢/卡死：依次走国内加速前缀，末位空串为直连兜底。
+// APK 体积大（几十 MB），github.com 直连国内极慢/卡死：依次走 gh 加速前缀，末位空串为直连兜底。
 // 镜像挂了就换下一个，不影响最终结果。
-const downloadMirrors = ['https://ghfast.top/', 'https://ghproxy.net/', 'https://gh-proxy.com/', '']
+const downloadMirrors = [...GH_PROXY_MIRRORS, '']
 
 export const downloadNewVersion = async (version, onDownload = noop) => {
   const abi = await getTargetAbi()
