@@ -10,17 +10,15 @@ const [, owner, repo] = (repository.url.match(/github\.com\/([^/]+)\/([^/]+?)(?:
 
 const abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86', 'universal']
 
-// gh 加速源：优先走代理读 raw version.json 与 GitHub Releases API，避开 jsdelivr CDN 缓存导致的更新延迟。
-// 逐个降级，全部失败再回落到 CDN 与直连。
+// gh 加速源：直接读 main 的 version.json 与 GitHub Releases tag，绕开 jsdelivr CDN 缓存（实测缓存 12h，会一直报旧版本）。
+// 逐个降级，最后直连 raw。
 const GH_PROXY_MIRRORS = ['https://gh-proxy.org/', 'https://gh-proxy.com/', 'https://ghproxy.net/']
 const RAW_VERSION_URL = `https://raw.githubusercontent.com/${owner}/${repo}/main/publish/version.json`
-const RELEASE_API_URL = `https://api.github.com/repos/${owner}/${repo}/releases/latest`
 const address = [
-  ...GH_PROXY_MIRRORS.map(prefix => [`${prefix}${RAW_VERSION_URL}`, 'direct']),
-  ...GH_PROXY_MIRRORS.map(prefix => [`${prefix}${RELEASE_API_URL}`, 'release']),
-  [`https://cdn.jsdelivr.net/gh/${owner}/${repo}@main/publish/version.json`, 'direct'],
+  // ghproxy.net 代理仅支持 github.com，不支持 raw.githubusercontent.com
+  ...GH_PROXY_MIRRORS.slice(0, 2).map(prefix => [`${prefix}${RAW_VERSION_URL}`, 'direct']),
+  [`${GH_PROXY_MIRRORS[2]}https://github.com/${owner}/${repo}/releases/latest`, 'html'],
   [RAW_VERSION_URL, 'direct'],
-  [RELEASE_API_URL, 'release'],
 ]
 
 const request = async (url, retryNum = 0) => {
@@ -47,6 +45,15 @@ const getDirectInfo = async (url) => {
     const parsed = typeof info == 'string' ? JSON.parse(info) : info
     if (parsed.version == null) throw new Error('failed')
     return parsed
+  })
+}
+
+// 经 ghproxy.net 代理 github.com/releases/latest，页面内含 /releases/tag/vX.Y.Z.W。
+const getHtmlReleaseInfo = async (url) => {
+  return request(url).then((info) => {
+    const matched = /releases\/tag\/v?(\d+(?:\.\d+)+)/.exec(typeof info == 'string' ? info : '')
+    if (!matched) throw new Error('failed')
+    return { version: matched[1], desc: '', history: [] }
   })
 }
 
@@ -88,6 +95,9 @@ export const getVersionInfo = async (index = 0) => {
       break
     case 'release':
       promise = getReleaseInfo(url)
+      break
+    case 'html':
+      promise = getHtmlReleaseInfo(url)
       break
   }
 
