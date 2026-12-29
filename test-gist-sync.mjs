@@ -63,6 +63,8 @@ assert.equal((gistUtil.match(/normalizeGistId\(settingState/g) || []).length, 1,
 assert.ok(!/\['sync\.gist\.id'\]/.test(gistSync), '同步逻辑不应依赖已保存的 Gist ID')
 assert.ok(defaultSetting.includes("'sync.gist.apiRoot': ''"), '缺少 Gist 加速源默认值')
 assert.ok(excludedKeys.includes("'sync.gist.apiRoot'"), '加速源属于本机配置，不应同步')
+assert.ok(excludedKeys.includes("'sync.gist.autoUpload'"), '自动上传勾选属于本机配置，不应同步')
+assert.ok(excludedKeys.includes("'sync.gist.autoDownload'"), '自动下载勾选属于本机配置，不应同步')
 assert.ok(gistUtil.includes('getApiRoots()'), 'Gist 请求未走加速源降级逻辑')
 assert.ok(gistUtil.includes('getProxyPrefix()'), 'truncated raw_url 未走加速源降级逻辑')
 console.log('gist payload ok')
