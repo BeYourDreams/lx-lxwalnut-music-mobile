@@ -1,8 +1,12 @@
-import { useImperativeHandle, forwardRef, useMemo, useRef, useState, type Ref } from 'react'
-import { View, Animated, TouchableHighlight } from 'react-native'
+import React, { useImperativeHandle, forwardRef, useMemo, useRef, useState, type Ref } from 'react'
+import { StyleSheet, View, ScrollView, TouchableHighlight } from 'react-native'
 import { useWindowSize } from '@/utils/hooks'
+import useBottomInset from '@/hooks/useBottomInset'
 
 import Modal, { type ModalType } from './Modal'
+import AnimatedSlideUpPanel, { type AnimatedSlideUpPanelType } from './AnimatedSlideUpPanel'
+import MusicActionSheet, { estimateSheetHeight } from './MusicActionSheet'
+import { useAk } from '@/screens/Home/Views/Setting/prts/useAk'
 
 import { createStyle } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
@@ -20,11 +24,13 @@ export interface Position {
   menuWidth?: number
   menuHeight?: number
 }
-export interface MenuSize {
+interface MenuSize {
   width?: number
   height?: number
 }
-export type Menus = Readonly<Array<{ action: string; label: string; disabled?: boolean }>>
+export type Menus = Readonly<
+  Array<{ action: string; label: string | React.ReactNode; disabled?: boolean }>
+>
 
 const styles = createStyle({
   mask: {
@@ -38,11 +44,10 @@ const styles = createStyle({
   },
   menu: {
     position: 'absolute',
-    // borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'lightgray',
-    borderRadius: 2,
-    backgroundColor: 'white',
-    elevation: 3,
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   menuItem: {
     paddingLeft: 10,
@@ -61,7 +66,7 @@ const styles = createStyle({
 
 interface Props<M extends Menus = Menus> {
   menus: Readonly<M>
-  onPress?: (menu: M[number]) => void | Promise<void>
+  onPress?: (menu: M[number]) => void
   buttonPosition: Position
   menuSize: MenuSize
   onHide: () => void
@@ -86,8 +91,6 @@ const Menu = ({
 }: Props) => {
   const theme = useTheme()
   const windowSize = useWindowSize()
-  // const fadeAnim = useRef(new Animated.Value(0)).current
-  // console.log(buttonPosition)
 
   const menuItemStyle = useMemo(() => {
     return {
@@ -97,17 +100,24 @@ const Menu = ({
   }, [menuSize, width, height])
 
   const menuStyle = useMemo(() => {
+    if (!buttonPosition || buttonPosition.y === undefined) {
+      return { height: 0, width: 0, top: 0 }
+    }
+
     let menuHeight = menus.length * menuItemStyle.height
     const topHeight = buttonPosition.y - 20
     const bottomHeight = windowSize.height - buttonPosition.y - buttonPosition.h - 20
     if (menuHeight > topHeight && menuHeight > bottomHeight)
-      menuHeight = Math.max(topHeight, bottomHeight)
+      menuHeight = Math.max(48, Math.max(topHeight, bottomHeight))
+
+    menuHeight = Math.min(menuHeight, windowSize.height - 16)
 
     const menuWidth = menuItemStyle.width
     const bottomSpace = windowSize.height - buttonPosition.y - buttonPosition.h - 20
     const rightSpace = windowSize.width - buttonPosition.x - menuWidth
     const showInBottom = bottomSpace >= menuHeight
-    const showInRight = rightSpace >= menuWidth
+    const showInRight = rightSpace >= 0
+    const maxTop = Math.max(8, windowSize.height - menuHeight - 8)
     const frameStyle: {
       height: number
       width: number
@@ -116,7 +126,13 @@ const Menu = ({
       right?: number
     } = {
       height: menuHeight,
-      top: showInBottom ? buttonPosition.y + buttonPosition.h : buttonPosition.y - menuHeight,
+      top: Math.min(
+        Math.max(
+          showInBottom ? buttonPosition.y + buttonPosition.h : buttonPosition.y - menuHeight,
+          8
+        ),
+        maxTop
+      ),
       width: menuWidth,
     }
     if (showInRight) {
@@ -127,25 +143,22 @@ const Menu = ({
     return frameStyle
   }, [menus.length, menuItemStyle, buttonPosition, windowSize])
 
-  const menuPress = async (menu: Menus[number]) => {
-    // if (menu.disabled) return
-    const result = onPress(menu)
-    if (result instanceof Promise) {
-      await result
-    }
+  const menuPress = (menu: Menus[number]) => {
+    onPress(menu)
     onHide()
   }
 
-  // console.log('render menu')
-  // console.log(activeId)
-  // console.log(menuStyle)
-  // console.log(menuItemStyle)
   return (
     <View
-      style={{ ...styles.menu, ...menuStyle, backgroundColor: theme['c-content-background'] }}
+      style={{
+        ...styles.menu,
+        ...menuStyle,
+        backgroundColor: theme['c-popup-background'],
+        borderColor: theme['c-border-background'],
+      }}
       onStartShouldSetResponder={() => true}
     >
-      <Animated.ScrollView keyboardShouldPersistTaps={'always'}>
+      <ScrollView keyboardShouldPersistTaps={'always'}>
         {menus.map((menu, index) =>
           menu.disabled ? (
             <View
@@ -157,13 +170,25 @@ const Menu = ({
                 opacity: 0.4,
               }}
             >
-              <Text
-                style={{ textAlign: center ? 'center' : 'left' }}
-                size={fontSize}
-                numberOfLines={1}
-              >
-                {menu.label}
-              </Text>
+              {typeof menu.label === 'string' ? (
+                <Text
+                  style={{ textAlign: center ? 'center' : 'left' }}
+                  size={fontSize}
+                  numberOfLines={1}
+                >
+                  {menu.label}
+                </Text>
+              ) : (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: center ? 'center' : 'flex-start',
+                  }}
+                >
+                  {menu.label}
+                </View>
+              )}
             </View>
           ) : menu.action == activeId ? (
             <View
@@ -174,14 +199,26 @@ const Menu = ({
                 height: menuItemStyle.height,
               }}
             >
-              <Text
-                style={{ textAlign: center ? 'center' : 'left' }}
-                color={theme['c-primary-font-active']}
-                size={fontSize}
-                numberOfLines={1}
-              >
-                {menu.label}
-              </Text>
+              {typeof menu.label === 'string' ? (
+                <Text
+                  style={{ textAlign: center ? 'center' : 'left' }}
+                  color={theme['c-primary-font-active']}
+                  size={fontSize}
+                  numberOfLines={1}
+                >
+                  {menu.label}
+                </Text>
+              ) : (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: center ? 'center' : 'flex-start',
+                  }}
+                >
+                  {menu.label}
+                </View>
+              )}
             </View>
           ) : (
             <TouchableHighlight
@@ -196,30 +233,49 @@ const Menu = ({
                 menuPress(menu)
               }}
             >
-              <Text
-                style={{ textAlign: center ? 'center' : 'left' }}
-                size={fontSize}
-                numberOfLines={1}
-              >
-                {menu.label}
-              </Text>
+              {typeof menu.label === 'string' ? (
+                <Text
+                  style={{ textAlign: center ? 'center' : 'left' }}
+                  size={fontSize}
+                  numberOfLines={1}
+                >
+                  {menu.label}
+                </Text>
+              ) : (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: center ? 'center' : 'flex-start',
+                  }}
+                >
+                  {menu.label}
+                </View>
+              )}
             </TouchableHighlight>
           )
         )}
-      </Animated.ScrollView>
+      </ScrollView>
     </View>
   )
 }
 
 export interface MenuProps<M extends Menus = Menus> {
   menus: M
-  onPress: (menu: M[number]) => void | Promise<void>
+  onPress: (menu: M[number]) => void
   onHide?: () => void
   width?: number
   height?: number
   fontSize?: number
   center?: boolean
   activeId?: M[number]['action'] | null
+  presentation?: 'popover' | 'sheet'
+  musicInfo?: {
+    name: string
+    singer?: string
+    meta?: { picUrl?: string; albumName?: string }
+  } | null
+  actionSheetInfo?: { title: string; subtitle?: string; image?: string } | null
 }
 
 export interface MenuType {
@@ -228,26 +284,67 @@ export interface MenuType {
 }
 
 const Component = <M extends Menus>(
-  { menus, width, height, activeId, onHide, onPress, fontSize, center }: MenuProps<M>,
+  {
+    menus,
+    width,
+    height,
+    activeId,
+    onHide,
+    onPress,
+    fontSize,
+    center,
+    presentation = 'popover',
+    musicInfo,
+    actionSheetInfo,
+  }: MenuProps<M>,
   ref: Ref<MenuType>
 ) => {
-  // console.log(visible)
   const modalRef = useRef<ModalType>(null)
+  const sheetRef = useRef<AnimatedSlideUpPanelType>(null)
   const [position, setPosition] = useState<Position>({ w: 0, h: 0, x: 0, y: 0 })
   const [menuSize, setMenuSize] = useState<MenuSize>({})
+  const windowSize = useWindowSize()
+  const { s } = useAk()
+  const maxSheetHeight = Math.floor(windowSize.height * 0.88)
+  const bottomInset = useBottomInset()
+  const calculatedSheetHeight = estimateSheetHeight(menus, s)
+
   const hide = () => {
-    modalRef.current?.setVisible(false)
+    if (presentation === 'sheet') sheetRef.current?.setVisible(false)
+    else modalRef.current?.setVisible(false)
   }
+
   useImperativeHandle(ref, () => ({
-    show(newPosition, menuSize) {
+    show(newPosition, nextMenuSize) {
       setPosition(newPosition)
-      if (menuSize) setMenuSize(menuSize)
-      modalRef.current?.setVisible(true)
+      if (nextMenuSize) setMenuSize(nextMenuSize)
+      requestAnimationFrame(() => {
+        if (presentation === 'sheet') sheetRef.current?.setVisible(true)
+        else modalRef.current?.setVisible(true)
+      })
     },
-    hide() {
-      hide()
-    },
+    hide,
   }))
+
+  if (presentation === 'sheet') {
+    return (
+      <AnimatedSlideUpPanel
+        ref={sheetRef}
+        onHide={onHide}
+        height={Math.min(calculatedSheetHeight + bottomInset, maxSheetHeight)}
+        inline
+      >
+        <MusicActionSheet
+          menus={menus}
+          musicInfo={musicInfo}
+          info={actionSheetInfo}
+          maxHeight={maxSheetHeight}
+          onPress={onPress}
+          onHide={hide}
+        />
+      </AnimatedSlideUpPanel>
+    )
+  }
 
   return (
     <Modal onHide={onHide} ref={modalRef}>
@@ -267,7 +364,6 @@ const Component = <M extends Menus>(
   )
 }
 
-// export default forwardRef(Component) as ForwardRefFn<MenuType>
 export default forwardRef(Component) as <M extends Menus>(
   p: MenuProps<M> & { ref?: Ref<MenuType> }
 ) => JSX.Element | null

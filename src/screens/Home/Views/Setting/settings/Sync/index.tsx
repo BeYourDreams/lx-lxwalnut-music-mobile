@@ -1,368 +1,302 @@
-import { memo, useState, useCallback, useMemo, useEffect } from 'react';
-import { View } from 'react-native';
-import Section from '../../components/Section';
-import SubTitle from '../../components/SubTitle';
-import InputItem from '../../components/InputItem';
-import Button from '../../components/Button';
-import CheckBoxItem from '../../components/CheckBoxItem';
-import History from './History';
-import { useI18n } from '@/lang';
-import { useSettingValue } from '@/store/setting/hook';
-import { updateSetting } from '@/core/common';
-import { createStyle, toast, openUrl } from '@/utils/tools';
-import { dateFormat } from '@/utils/common';
-import { useTheme } from '@/store/theme/hook';
-import Text from '@/components/common/Text';
-import { getSyncHost } from '@/utils/data';
-import { testConnection, resetClient } from '@/utils/webdav';
+﻿import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
+import { useI18n } from '@/lang'
+import { useSettingValue } from '@/store/setting/hook'
+import { updateSetting } from '@/core/common'
+import { toast } from '@/utils/tools'
 import {
-  triggerWebDAVSync,
-  manualUploadSettingsAndApis,
-  manualDownloadSettingsAndApis,
-  manualUploadLists,
-  manualDownloadLists,
-} from '@/core/sync/webdavSync';
-import IsEnable from "@/screens/Home/Views/Setting/settings/Sync/IsEnable.tsx";
-import { manualGistUpload, manualGistDownload } from '@/core/sync/gistSync';
-import { testGistConnection } from '@/utils/gist';
-import { normalizeGistInterval, GIST_DEFAULT_INTERVAL, GIST_MIN_INTERVAL } from '@/core/sync/gistPayload';
+  clearWebDAVSyncProgress,
+  getWebDAVSyncStatus,
+  loadWebDAVSyncStatus,
+  manualDownloadBackup,
+  manualSyncBackup,
+  manualUploadBackup,
+  resolveWebDAVSync,
+  setWebDAVConflictDialogOpen,
+  subscribeWebDAVSyncStatus,
+  setIgnoredWebDAVSetting,
+} from '@/core/sync/webdavSync'
+import ConfirmAlert, { type ConfirmAlertType } from '@/components/common/ConfirmAlert'
+import { isWebDAVIgnoreItem } from '@/core/sync/syncHelpers'
+import { EnterBlock } from '@/components/common/EnterAnim'
+import Section from '../../components/Section'
+import AkButton from '../../prts/AkButton'
+import AkRow from '../../prts/AkRow'
+import AkSwitch from '../../prts/AkSwitch'
+import { useAk } from '../../prts/useAk'
+import IsEnable from './IsEnable'
+import CheckGrid, { type CheckGridItem } from '../Backup/CheckGrid'
+import Select from '../../components/Select'
+import ProgressRow from './ProgressRow'
+import SyncProgress from './SyncProgress'
+import WebDAVConflictDialog, { groupConflicts } from './WebDAVConflictDialog'
+import WebDAVIgnoreList from './WebDAVIgnoreList'
+import WebDAVConfigDialog, { type WebDAVConfigDialogType } from './WebDAVConfigDialog'
 
-const GIST_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=LX%20Music%20Gist%20Sync';
+type ScreenTask = 'sync' | 'upload' | 'download'
 
 export default memo(() => {
-  const t = useI18n();
-  const theme = useTheme();
-  const isEnableWebdav = useSettingValue('sync.webdav.enable');
-  const isSyncLists = useSettingValue('sync.webdav.syncLists'); // 新增
-  const webdavUrl = useSettingValue('sync.webdav.url');
-  const webdavUsername = useSettingValue('sync.webdav.username');
-  const webdavPassword = useSettingValue('sync.webdav.password');
-  const webdavPath = useSettingValue('sync.webdav.path');
-  
-  const lastSyncTimeLists = useSettingValue('sync.webdav.lastSyncTimeLists');
-  const isEnableGist = useSettingValue('sync.gist.enable');
-  const gistToken = useSettingValue('sync.gist.token');
-  const gistApiRoot = useSettingValue('sync.gist.apiRoot');
-  const gistId = useSettingValue('sync.gist.id');
-  const isGistAutoUpload = useSettingValue('sync.gist.autoUpload');
-  const isGistAutoDownload = useSettingValue('sync.gist.autoDownload');
-  const gistInterval = useSettingValue('sync.gist.interval');
-  
+  const t = useI18n()
+  const { s } = useAk()
+  const isAutoSync = useSettingValue('sync.webdav.autoSync')
+  const autoSyncFrequency = useSettingValue('sync.webdav.autoSyncFrequency')
+  const isSyncLists = useSettingValue('sync.webdav.syncLists')
+  const isSyncPlayStats = useSettingValue('sync.webdav.syncPlayStats')
+  const isSyncSettings = useSettingValue('sync.webdav.syncSettings')
+  const isSyncUserApis = useSettingValue('sync.webdav.syncUserApis')
+  const isSyncCookies = useSettingValue('sync.webdav.syncCookies')
+  const savedIgnored = useSettingValue('sync.webdav.ignoredSettings')
+  const [ignoreBeforeSave, setIgnoreBeforeSave] = useState<string[] | null>(null)
+  const ignoredSettings = ignoreBeforeSave ?? [...new Set((savedIgnored ?? []).filter(isWebDAVIgnoreItem))]
+  const [ignoreOpen, setIgnoreOpen] = useState(false)
 
-  const [isTesting, setIsTesting] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [isUploadingLists, setIsUploadingLists] = useState(false);
-  const [isDownloadingLists, setIsDownloadingLists] = useState(false);
-  const [host, setHost] = useState('');
-  const [isGistBusy, setIsGistBusy] = useState(false);
+  const [screenTask, setScreenTask] = useState<ScreenTask | null>(null)
+  const activeTask = useRef<ScreenTask | null>(null)
+  const [sync, setSync] = useState(getWebDAVSyncStatus)
+  const conflictDialog = useRef<ConfirmAlertType>(null)
+  const configDialog = useRef<WebDAVConfigDialogType>(null)
+  const ignoredDialog = useRef<ConfirmAlertType>(null)
 
   useEffect(() => {
-    void getSyncHost().then(setHost);
-  }, []);
+    clearWebDAVSyncProgress()
+    const refresh = () => setSync(getWebDAVSyncStatus())
+    const unsubscribe = subscribeWebDAVSyncStatus(refresh)
+    refresh()
+    void loadWebDAVSyncStatus().then(refresh, refresh)
+    return () => {
+      setWebDAVConflictDialogOpen(false)
+      unsubscribe()
+    }
+  }, [])
 
-  const lastSyncTimeListsStr = useMemo(() => {
-    return lastSyncTimeLists ? dateFormat(lastSyncTimeLists, 'Y-M-D h:m:s') : '从未';
-  }, [lastSyncTimeLists]);
+  const active = screenTask ?? sync.busy
+  const disabled = active !== null
+  const pendingGroups = groupConflicts(sync.pending).size
 
-
-  const handleEnableWebDAV = (enable: boolean) => {
-    updateSetting({ 'sync.webdav.enable': enable });
-    resetClient();
+  const setSyncOption = (key: keyof LX.AppSetting) => (enable: boolean) => {
+    updateSetting({ [key]: enable })
   }
 
-  const handleEnableListSync = (enable: boolean) => {
-    updateSetting({ 'sync.webdav.syncLists': enable });
-  };
-
-  const handleTestConnection = useCallback(async () => {
-    if (isTesting) return;
-    setIsTesting(true);
-    toast('正在测试连接...');
+  const runTask = useCallback(async (task: ScreenTask, worker: () => Promise<void>) => {
+    if (activeTask.current || getWebDAVSyncStatus().busy) return
+    activeTask.current = task
+    setScreenTask(task)
+    clearWebDAVSyncProgress()
     try {
-      await testConnection();
-      toast('连接成功！');
-    } catch (error: any) {
-      toast(`连接失败: ${error.message}`, 'long');
+      await worker()
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error)
+      toast(t('setting_sync_webdav_action_failed', { reason }), 'long')
     } finally {
-      setIsTesting(false);
+      activeTask.current = null
+      setScreenTask(null)
     }
-  }, [isTesting]);
+  }, [t])
 
-  const handleSyncNow = useCallback(async () => {
-    if (isSyncing) return;
-    setIsSyncing(true);
+  const openConflicts = () => {
+    if (activeTask.current || getWebDAVSyncStatus().busy) return
+    setWebDAVConflictDialogOpen(true)
+    conflictDialog.current?.setVisible(true)
+  }
+
+  const closeConflicts = () => {
+    conflictDialog.current?.setVisible(false)
+    setWebDAVConflictDialogOpen(false)
+  }
+
+  const applyConflicts = (choices: Record<string, 'local' | 'remote'>, revision: number) => {
+    closeConflicts()
+    if (getWebDAVSyncStatus().pendingRevision !== revision) return
+    void runTask('sync', async () => {
+      await resolveWebDAVSync(choices, revision)
+    })
+  }
+
+  const changeIgnore = async (id: string, ignored: boolean, revision?: number) => {
+    if (activeTask.current || getWebDAVSyncStatus().busy) return
+    setIgnoreBeforeSave(ignoredSettings)
     try {
-      await triggerWebDAVSync(true);
+      const result = await setIgnoredWebDAVSetting(id, ignored, revision)
+      if (!result) return
+      if (revision !== undefined) {
+        toast(t(ignored ? 'setting_sync_webdav_ignored_local' : 'setting_sync_webdav_ignore_restored'))
+        if (ignored && !getWebDAVSyncStatus().pending.length) conflictDialog.current?.setVisible(false)
+      }
+      return result
+    } catch {
+      toast(t('setting_sync_webdav_ignore_save_failed'), 'long')
     } finally {
-      setIsSyncing(false);
+      setIgnoreBeforeSave(null)
     }
-  }, [isSyncing]);
+  }
 
-  const handleUpload = useCallback(async () => {
-    if (isUploading) return;
-    setIsUploading(true);
-    await manualUploadSettingsAndApis();
-    setIsUploading(false);
-  }, [isUploading]);
-
-  const handleDownload = useCallback(async () => {
-    if (isDownloading) return;
-    setIsDownloading(true);
-    await manualDownloadSettingsAndApis();
-    setIsDownloading(false);
-  }, [isDownloading]);
-
-  const handleUploadLists = useCallback(async () => {
-    if (isUploadingLists) return;
-    setIsUploadingLists(true);
-    await manualUploadLists();
-    setIsUploadingLists(false);
-  }, [isUploadingLists]);
-
-  const handleDownloadLists = useCallback(async () => {
-    if (isDownloadingLists) return;
-    setIsDownloadingLists(true);
-    await manualDownloadLists();
-    setIsDownloadingLists(false);
-  }, [isDownloadingLists]);
-
-
-  const handleGistAction = async (action: () => Promise<void>) => {
-    if (isGistBusy) return;
-    setIsGistBusy(true);
-    try {
-      await action();
-    } finally {
-      setIsGistBusy(false);
-    }
-  };
-
-  const handleWebdavSettingChanged = (key: keyof LX.AppSetting) => (text: string, callback: (value: string) => void) => {
-    updateSetting({ [key]: text });
-    resetClient();
-    callback(text);
-  };
+  const syncItems: CheckGridItem[] = [
+    {
+      key: 'lists',
+      label: t('setting_backup_option_lists'),
+      value: isSyncLists,
+      onChange: setSyncOption('sync.webdav.syncLists'),
+    },
+    {
+      key: 'playStats',
+      label: t('setting_backup_option_play_stats'),
+      value: isSyncPlayStats,
+      onChange: setSyncOption('sync.webdav.syncPlayStats'),
+    },
+    {
+      key: 'settings',
+      label: t('setting_sync_webdav_system_settings'),
+      value: isSyncSettings,
+      onChange: setSyncOption('sync.webdav.syncSettings'),
+    },
+    {
+      key: 'userApis',
+      label: t('setting_sync_webdav_custom_sources'),
+      value: isSyncUserApis,
+      onChange: setSyncOption('sync.webdav.syncUserApis'),
+    },
+    {
+      key: 'cookies',
+      label: t('setting_backup_option_cookies'),
+      value: isSyncCookies,
+      onChange: setSyncOption('sync.webdav.syncCookies'),
+    },
+  ]
+  const frequencyOptions = [
+    { id: 'realtime', label: t('setting_sync_webdav_frequency_realtime') },
+    { id: 'startup', label: t('setting_sync_webdav_frequency_startup') },
+    { id: 'daily', label: t('setting_sync_webdav_frequency_daily') },
+    { id: 'weekly', label: t('setting_sync_webdav_frequency_weekly') },
+  ]
 
   return (
-    <Section title={t('setting_sync')}>
-      {/* GitHub Gist 同步 */}
-      <SubTitle title="GitHub Gist 同步">
-        <CheckBoxItem
-          check={isEnableGist}
-          label="启用 GitHub Gist 同步"
-          onChange={enable => updateSetting({ 'sync.gist.enable': enable })}
-        />
-        <View style={{ opacity: isEnableGist ? 1 : 0.5 }}>
-          <View style={styles.btnRow}>
-            <Button onPress={() => void openUrl(GIST_TOKEN_URL)}>
-              ① 创建密钥（打开网页）
-            </Button>
-            <Button
-              onPress={() => void handleGistAction(testGistConnection)}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              {isGistBusy ? '请稍候...' : '② 测试连接'}
-            </Button>
+    <EnterBlock>
+      <Section title={t('setting_sync_webdav')} index="02" count={4} sectionId="data_sync">
+        <View style={{ paddingHorizontal: s(12), paddingTop: s(2), paddingBottom: s(4) }}>
+          <ProgressRow
+            label={t('setting_sync_webdav_config')}
+            actionLabel={t('setting_sync_webdav_edit_config')}
+            onPress={() => configDialog.current?.open()}
+          />
+          <View style={{ flexDirection: 'row', gap: s(8), marginTop: s(6) }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AkButton
+                size="sm"
+                stretch
+                variant="primary"
+                disabled={disabled}
+                accessibilityLabel={t('setting_sync_webdav_sync_now')}
+                onPress={() => { void runTask('sync', manualSyncBackup) }}
+              >
+                {t(active === 'sync' ? 'setting_sync_webdav_syncing' : 'setting_sync_webdav_sync_now')}
+              </AkButton>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AkButton
+                size="sm"
+                stretch
+                disabled={disabled}
+                accessibilityLabel={t('setting_sync_webdav_overwrite_remote')}
+                onPress={() => { void runTask('upload', manualUploadBackup) }}
+              >
+                {t(active === 'upload' ? 'setting_sync_webdav_uploading' : 'setting_sync_webdav_overwrite_remote')}
+              </AkButton>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <AkButton
+                size="sm"
+                stretch
+                disabled={disabled}
+                accessibilityLabel={t('setting_sync_webdav_overwrite_local')}
+                onPress={() => { void runTask('download', manualDownloadBackup) }}
+              >
+                {t(active === 'download' ? 'setting_sync_webdav_downloading' : 'setting_sync_webdav_overwrite_local')}
+              </AkButton>
+            </View>
           </View>
+          {sync.progress ? <SyncProgress progress={sync.progress} /> : null}
+          {sync.pending.length || sync.failures.length ? (
+            <View
+              style={{
+                marginTop: s(8),
+                paddingHorizontal: s(10),
+                paddingVertical: s(8),
+                borderRadius: s(10),
+                borderWidth: 0.5,
+                borderColor: ak.borderSubtle,
+                backgroundColor: ak.surface,
+              }}
+            >
+              <ProgressRow
+                label={pendingGroups
+                  ? t('setting_sync_webdav_conflict_pending', { count: pendingGroups })
+                  : t('setting_sync_webdav_failed_status')}
+                info={sync.failures[0]}
+                actionLabel={pendingGroups ? t('setting_sync_webdav_conflict_handle') : undefined}
+                disabled={disabled}
+                onPress={openConflicts}
+              />
+            </View>
+          ) : null}
+        </View>
 
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            创建时勾选 gist 权限，把生成的 token 填入下方。
-          </Text>
-          <InputItem
-            label="Token"
-            value={gistToken}
-            onChanged={(text, callback) => { updateSetting({ 'sync.gist.token': text }); callback(text) }}
-            placeholder="ghp_..."
-            secureTextEntry
-            editable={isEnableGist}
-          />
-          <InputItem
-            label="加速源（可选）"
-            value={gistApiRoot}
-            onChanged={(text, callback) => { updateSetting({ 'sync.gist.apiRoot': text }); callback(text) }}
-            placeholder="留空直连 https://api.github.com，例如 https://gh-proxy.org/https://api.github.com"
-            editable={isEnableGist}
-          />
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            加速源不可用时自动回退直连；需支持转发 Authorization 请求头与 JSON body。
-          </Text>
-          <InputItem
-            label="Gist ID"
-            value={gistId}
-            onChanged={(text, callback) => { updateSetting({ 'sync.gist.id': text }); callback(text) }}
-            placeholder="留空则自动复用已有的私有 Gist，没有时新建"
-            editable={isEnableGist}
-          />
-
-          <CheckBoxItem
-            check={isGistAutoUpload}
-            label="自动上传歌单、配置与音源"
-            onChange={enable => updateSetting({ 'sync.gist.autoUpload': enable })}
-            disabled={!isEnableGist}
-          />
-          <CheckBoxItem
-            check={isGistAutoDownload}
-            label="自动下载歌单、配置与音源"
-            onChange={enable => updateSetting({ 'sync.gist.autoDownload': enable })}
-            disabled={!isEnableGist}
-          />
-          <InputItem
-            label={`同步间隔（分钟，最小 ${GIST_MIN_INTERVAL}）`}
-            value={String(gistInterval)}
-            onChanged={(text, callback) => {
-              const value = normalizeGistInterval(Number(text))
-              updateSetting({ 'sync.gist.interval': value })
-              callback(String(value))
+        <CheckGrid items={syncItems} />
+        <View style={{ paddingHorizontal: s(12) }}>
+          <ProgressRow
+            label={t('setting_sync_webdav_ignored_count', { count: ignoredSettings.length })}
+            actionLabel={t('setting_sync_webdav_ignore_manage')}
+            onPress={() => {
+              setIgnoreOpen(true)
+              ignoredDialog.current?.setVisible(true)
             }}
-            placeholder={String(GIST_DEFAULT_INTERVAL)}
-            keyboardType="numeric"
-            editable={isEnableGist && (isGistAutoUpload || isGistAutoDownload)}
           />
-
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            手动上传
-          </Text>
-          <View style={styles.btnRow}>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistUpload('config'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              上传配置与音源
-            </Button>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistUpload('lists'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              上传歌单
-            </Button>
-          </View>
-
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            手动下载
-          </Text>
-          <View style={styles.btnRow}>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistDownload('config'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              下载配置与音源
-            </Button>
-            <Button
-              onPress={() => void handleGistAction(() => manualGistDownload('lists'))}
-              disabled={!isEnableGist || !gistToken || isGistBusy}
-            >
-              下载歌单
-            </Button>
-          </View>
-
-          <Text style={styles.tipText} size={12} color={theme['c-font-label']}>
-            自动同步按文件时间戳判断：远端较新且开启自动下载时覆盖本地，本地有差异且开启自动上传时上传。Token 不会写入 Gist。
-          </Text>
         </View>
-      </SubTitle>
-
-      {/* WebDAV 设置部分 */}
-      <SubTitle title="WebDAV 同步">
-        <CheckBoxItem
-          check={isEnableWebdav}
-          label="启用 WebDAV 同步"
-          onChange={handleEnableWebDAV}
+        <AkRow
+          label={t('setting_sync_webdav_auto')}
+          active={isAutoSync}
+          right={<AkSwitch value={isAutoSync} onChange={setSyncOption('sync.webdav.autoSync')} />}
         />
-        <View style={{ opacity: isEnableWebdav ? 1 : 0.5 }}>
-          <CheckBoxItem
-            check={isSyncLists}
-            label="自动同步歌单"
-            onChange={handleEnableListSync}
-            disabled={!isEnableWebdav}
-          />
-        </View>
-
-        <View style={{ opacity: isEnableWebdav ? 1 : 0.5 }}>
-          <InputItem
-            label="服务器地址"
-            value={webdavUrl}
-            onChanged={handleWebdavSettingChanged('sync.webdav.url')}
-            placeholder="https://example.com/webdav"
-            editable={isEnableWebdav}
-          />
-          <InputItem
-            label="用户名"
-            value={webdavUsername}
-            onChanged={handleWebdavSettingChanged('sync.webdav.username')}
-            placeholder="请输入用户名"
-            editable={isEnableWebdav}
-          />
-          <InputItem
-            label="密码"
-            value={webdavPassword}
-            onChanged={handleWebdavSettingChanged('sync.webdav.password')}
-            placeholder="请输入密码"
-            secureTextEntry
-            editable={isEnableWebdav}
-          />
-          <InputItem
-            label="同步路径"
-            value={webdavPath}
-            onChanged={handleWebdavSettingChanged('sync.webdav.path')}
-            placeholder="例如: /LX_Music/"
-            editable={isEnableWebdav && !isSyncing}
-          />
-
-          <View style={styles.btnRow}>
-            <Button onPress={handleTestConnection} disabled={!isEnableWebdav || isTesting}>
-              {isTesting ? '测试中...' : '测试连接'}
-            </Button>
-            <Button onPress={handleSyncNow} disabled={!isEnableWebdav || isSyncing}>
-              {isSyncing ? '同步中...' : '立即同步歌单'}
-            </Button>
-          </View>
-
-          <View style={styles.btnRow}>
-            <Button onPress={handleUpload} disabled={!isEnableWebdav || isUploading}>
-              {isUploading ? '上传中...' : '上传设置与音源'}
-            </Button>
-            <Button onPress={handleDownload} disabled={!isEnableWebdav || isDownloading}>
-              {isDownloading ? '下载中...' : '下载设置与音源'}
-            </Button>
-          </View>
-
-          <View style={styles.btnRow}>
-            <Button onPress={handleUploadLists} disabled={!isEnableWebdav || isUploadingLists}>
-              {isUploadingLists ? '上传中...' : '上传歌单'}
-            </Button>
-            <Button onPress={handleDownloadLists} disabled={!isEnableWebdav || isDownloadingLists}>
-              {isDownloadingLists ? '下载中...' : '下载歌单'}
-            </Button>
-          </View>
-
-          <Text style={styles.lastSyncText} size={12} color={theme['c-font-label']}>
-            上次歌单同步时间: {lastSyncTimeListsStr}
-          </Text>
-        </View>
-      </SubTitle>
-
-      {/* 原有的同步功能 */}
-      <IsEnable host={host} setHost={setHost} />
-      <History setHost={setHost} />
-    </Section>
-  );
-});
-
-const styles = createStyle({
-  btnRow: {
-    flexDirection: 'row',
-    paddingLeft: 25,
-    marginTop: 5,
-    marginBottom: 10,
-  },
-  lastSyncText: {
-    paddingLeft: 25,
-    marginTop: 5,
-  },
-  tipText: {
-    paddingLeft: 25,
-    marginBottom: 10,
-  },
-});
+        <AkRow
+          label={t('setting_sync_webdav_frequency')}
+          last
+          disabled={!isAutoSync}
+          right={
+            <Select
+              options={frequencyOptions}
+              activeId={autoSyncFrequency}
+              disabled={!isAutoSync}
+              minWidth={140}
+              onSelect={(id) => {
+                updateSetting({ 'sync.webdav.autoSyncFrequency': id as LX.AppSetting['sync.webdav.autoSyncFrequency'] })
+              }}
+            />
+          }
+        />
+      </Section>
+      <Section title={t('setting_sync_service')} index="03" count={2} sectionId="data_sync_service">
+        <IsEnable />
+      </Section>
+      <WebDAVConfigDialog ref={configDialog} />
+      <WebDAVConflictDialog
+        ref={conflictDialog}
+        pending={sync.pending}
+        revision={sync.pendingRevision}
+        disabled={disabled}
+        onApply={applyConflicts}
+        onClose={() => { setWebDAVConflictDialogOpen(false) }}
+        onIgnore={(id: string, revision: number) => changeIgnore(id, true, revision)}
+      />
+      <ConfirmAlert
+        ref={ignoredDialog}
+        title={t('setting_sync_webdav_ignore_title', { count: ignoredSettings.length })}
+        cancelText={t('setting_data_done')}
+        showConfirm={false}
+        onHide={() => setIgnoreOpen(false)}
+        width="90%"
+      >
+        {ignoreOpen ? <WebDAVIgnoreList ignored={ignoredSettings} disabled={disabled}
+          onChange={(id, value) => { void changeIgnore(id, value) }} /> : null}
+      </ConfirmAlert>
+    </EnterBlock>
+  )
+})

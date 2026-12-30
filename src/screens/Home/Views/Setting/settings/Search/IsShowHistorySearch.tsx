@@ -1,33 +1,23 @@
-import { updateSetting } from '@/core/common'
-import { useI18n } from '@/lang'
-import { createStyle } from '@/utils/tools'
 import { memo } from 'react'
-import { View } from 'react-native'
+
+import SwitchItem from '../../components/SwitchItem'
+import { useI18n } from '@/lang'
+import { updateSetting } from '@/core/common'
 import { useSettingValue } from '@/store/setting/hook'
 
-import CheckBoxItem from '../../components/CheckBoxItem'
-
-export default memo(() => {
+export default memo(({ last = false }: { last?: boolean }) => {
   const t = useI18n()
-  const isShowHistorySearch = useSettingValue('search.isShowHistorySearch')
-  const handleUpdate = (isShowHistorySearch: boolean) => {
-    updateSetting({ 'search.isShowHistorySearch': isShowHistorySearch })
-  }
+  const value = useSettingValue('search.isShowHistorySearch')
 
   return (
-    <View style={styles.content}>
-      <CheckBoxItem
-        check={isShowHistorySearch}
-        onChange={handleUpdate}
-        label={t('setting_search_show_history_search')}
-      />
-    </View>
+    <SwitchItem
+      label={t('setting_search_show_history_search')}
+      labelEn="history"
+      value={value}
+      last={last}
+      onChange={(next) => {
+        updateSetting({ 'search.isShowHistorySearch': next })
+      }}
+    />
   )
-})
-
-const styles = createStyle({
-  content: {
-    marginTop: 5,
-    marginBottom: 15,
-  },
 })

@@ -4,20 +4,11 @@ import { createListEventHub } from '@/event/listEvent'
 import { createDislikeEventHub } from '@/event/dislikeEvent'
 import { createStateEventHub } from '@/event/stateEvent'
 if (process.versions == null) {
+  // @ts-expect-error
   process.versions = {
     app: version,
   }
 } else process.versions.app = version
-
-// global.i18n = null
-
-// let screenW = Dimensions.get('window').width
-// let screenH = Dimensions.get('window').height
-// if (screenW > screenH) {
-//   const temp = screenW
-//   screenW = screenH
-//   screenH = temp
-// }
 
 global.lx = {
   fontSize: 0.9,
@@ -27,59 +18,40 @@ global.lx = {
     isIniting: false,
   },
   isCarMode: false,
+  isLandscapeEnvironment: false,
 
   playerError: false,
   restorePlayInfo: null,
-  // allList: null,
-  // globalObj: null,
-  // listScrollPosition: {},
-  // listSort: {},
 
   isScreenKeepAwake: false,
 
-  // 是否播放完后退出应用
   isPlayedStop: false,
 
-  // prevListPlayIndex: -1,
-
-  // syncKeyInfo: {},
-
+  isEnableLog: false,
+  isEnableAccountLog: false,
+  isEnablePlayerLog: false,
+  isEnableSearchLog: false,
   isEnableSyncLog: false,
-  isEnableUserApiLog: false,
+  isEnableXiaoaiLog: false,
 
   playerTrackId: '',
+
+  playerResolvedMusicId: '',
 
   gettingUrlId: '',
 
   qualityList: {},
   apis: {},
-  apiInitPromise: [Promise.resolve(false), true, () => { }],
+  apiInitPromise: [Promise.resolve(false), true, () => {}],
 
   jumpMyListPosition: false,
 
   settingActiveId: 'basic',
+  settingDetailTitle: null,
+  settingDetailBackHandler: null,
+  settingDetailActive: false,
 
   homePagerIdle: true,
-
-  visualizerResumePos: 0,
-  visualizerLastPos: 0,
-  // 进入律动时的歌曲 id，用于恢复进度时确保是同歌曲（切歌后不误恢复）
-  visualizerEnterSongId: '',
-  // 律动内当前播的歌曲 id（随 dispatch 更新）；退出时以它为准同步回普通模式
-  visualizerWebSongId: '',
-  // 退出过律动：置位后同一详情页实例不再自动进入（横屏 auto），下次新实例（从首页进入）重置
-  visualizerExited: false,
-
-  // syncKeyInfo: initValue as LX.Sync.KeyInfo,
-
-  // windowInfo: {
-  //   screenW,
-  //   screenH,
-  //   fontScale: PixelRatio.getFontScale(),
-  //   pixelRatio: PixelRatio.get(),
-  //   screenPxW: PixelRatio.getPixelSizeForLayoutSize(screenW),
-  //   screenPxH: PixelRatio.getPixelSizeForLayoutSize(screenH),
-  // },
 }
 
 global.app_event = createAppEventHub()

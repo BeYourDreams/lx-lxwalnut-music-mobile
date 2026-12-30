@@ -86,7 +86,6 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
     tagret.callback(...tagret.params)
   }
 
-  // 将字节数组解码为字符串（UTF-8）
   function bytesToString(bytes) {
     let result = ''
     let i = 0
@@ -107,7 +106,6 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
     }
     return result
   }
-  // 将字符串编码为字节数组（UTF-8）
   function stringToBytes(inputString) {
     const bytes = []
     for (let i = 0; i < inputString.length; i++) {
@@ -150,13 +148,16 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
   const events = {
     request: null,
   }
-  const allSources = ['kw', 'kg', 'tx', 'wy', 'mg', 'git', 'local']
+  // qs（汽水音乐）允许插件接管取流：插件按 { source: 'qs', action: 'musicUrl' }
+  // 收到 musicInfo.songmid（即汽水 track_id）和 type（音质），返回播放地址。
+  const allSources = ['kw', 'kg', 'tx', 'wy', 'mg', 'qs', 'git', 'local']
   const supportQualitys = {
     kw: ['128k', '320k', 'flac', 'hires', 'atmos', 'atmos_plus', 'master'],
     kg: ['128k', '320k', 'flac', 'hires', 'atmos', 'master'],
     tx: ['128k', '320k', 'flac', 'hires', 'atmos', 'atmos_plus', 'master'],
     wy: ['128k', '320k', 'flac', 'hires', 'atmos', 'master'],
     mg: ['128k', '320k', 'flac', 'hires'],
+    qs: ['128k', '320k', 'flac', 'flac24bit', 'hires', 'master'],
     git: ['128k', '320k', 'flac'],
     local: [],
   }
@@ -166,6 +167,7 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
     tx: ['musicUrl'],
     wy: ['musicUrl'],
     mg: ['musicUrl'],
+    qs: ['musicUrl'],
     git: ['musicUrl'],
     local: ['musicUrl', 'lyric', 'pic'],
   }
@@ -231,19 +233,79 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
           let result
           switch (data.action) {
             case 'musicUrl':
-              if (
-                typeof response != 'string' ||
-                response.length > 2048 ||
-                !/^https?:/.test(response)
-              )
-                throw new Error('failed')
-              result = {
-                source: data.source,
-                action: data.action,
-                data: {
-                  type: data.info.type,
-                  url: response,
-                },
+              {
+                const payload =
+                  typeof response == 'string'
+                    ? { url: response }
+                    : response && typeof response == 'object'
+                      ? response
+                      : null
+                // 兼容把结果包在 data 里的插件：{ data: { url, ekey } }
+                const nested =
+                  payload &&
+                  payload.data &&
+                  typeof payload.data == 'object' &&
+                  typeof payload.data.url == 'string'
+                    ? payload.data
+                    : null
+                const musicUrl = nested || payload
+                if (
+                  !musicUrl ||
+                  typeof musicUrl.url != 'string' ||
+                  musicUrl.url.length > 2048 ||
+                  !/^https?:/.test(musicUrl.url)
+                )
+                  throw new Error('failed')
+                const quality =
+                  typeof musicUrl.quality == 'string'
+                    ? musicUrl.quality
+                    : typeof musicUrl.type == 'string'
+                      ? musicUrl.type
+                      : null
+                // 关键：mflac / mgg 只有 url 是解不开的，插件给的 ekey 必须原样带出去。
+                // 插件写法五花八门，ekey 可能和 url 同级、在 data 里、或在 extra 里。
+                const pickEkey = (...sources) => {
+                  for (const source of sources) {
+                    if (!source || typeof source != 'object') continue
+                    const value = source.ekey || source.eKey
+                    if (typeof value == 'string' && value.length >= 32) return value
+                  }
+                  return null
+                }
+                const ekey =
+                  pickEkey(musicUrl, payload, musicUrl.extra, payload && payload.extra) || null
+                // 汽水 CENC 加密档（hi_res/spatial）：插件返回 { url, spade_a, kid, format }。
+                // spade_a 是解密密钥，必须原样透传给客户端做 CENC 解密，否则播放器拿到
+                // 密文 VOD 直链会 Error decoding 并自动换源。字段可能在顶层 / data / extra。
+                const pickStr = (key, ...sources) => {
+                  for (const source of sources) {
+                    if (!source || typeof source != 'object') continue
+                    const value = source[key]
+                    if (typeof value == 'string' && value.trim()) return value.trim()
+                  }
+                  return null
+                }
+                const pickSpadeA = (...sources) =>
+                  pickStr('spade_a', ...sources) || pickStr('spadeA', ...sources)
+                const candidates = [musicUrl, payload, musicUrl.extra, payload && payload.extra]
+                const spadeA = pickSpadeA(...candidates)
+                const kid = pickStr('kid', ...candidates)
+                const formatSource = [musicUrl, payload].find(
+                  (item) => item && typeof item.format == 'string' && item.format
+                )
+                result = {
+                  source: data.source,
+                  action: data.action,
+                  data: {
+                    type: data.info.type,
+                    url: musicUrl.url,
+                    ...(ekey ? { ekey } : {}),
+                    ...(spadeA ? { spade_a: spadeA } : {}),
+                    ...(kid ? { kid } : {}),
+                    ...(formatSource ? { format: formatSource.format } : {}),
+                    ...(quality ? { extra: { quality } } : {}),
+                  },
+                }
               }
               break
             case 'lyric':
@@ -374,8 +436,7 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
     if (!data.log || typeof data.log != 'string') return reject(new Error('log is required.'))
     if (
       data.updateUrl &&
-      !/^https?:\/\/[^\s$.?#].[^\s]*$/.test(data.updateUrl) &&
-      data.updateUrl.length > 1024
+      (!/^https?:\/\/[^\s$.?#].[^\s]*$/.test(data.updateUrl) || data.updateUrl.length > 1024)
     )
       delete data.updateUrl
     if (data.log.length > 1024) data.log = data.log.substring(0, 1024) + '...'
@@ -434,7 +495,7 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
       randomBytes(size) {
         const byteArray = new Uint8Array(size)
         for (let i = 0; i < size; i++) {
-          byteArray[i] = Math.floor(Math.random() * 256) // 随机生成一个字节的值（0-255）
+          byteArray[i] = Math.floor(Math.random() * 256)
         }
         return byteArray
       },

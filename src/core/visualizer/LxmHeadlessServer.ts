@@ -1,14 +1,14 @@
 import { NativeModules } from 'react-native'
 import { getMusicUrl, getLyricInfo } from '@/core/music/online'
 import { getListMusicSync } from '@/utils/listManage'
-import settingState from '@/store/setting/state'
 import playerState from '@/store/player/state'
+import settingState from '@/store/setting/state'
+import { getPlayQuality, getPreferredQuality } from '@/core/music/utils'
+import { setStatusText } from '@/core/player/playStatus'
+import { btoa } from 'react-native-quick-base64'
+import { webPlayerLog } from '@/utils/webPlayerLog'
 
 const { LocalProxy } = NativeModules
-
-const wb = (tag: string, msg: string, data?: any) => {
-  console.log(`###RN_DEBUG_START###{"type":"log","payload":["[Server][${tag}] ${msg}",${JSON.stringify(data ?? '')}]}###RN_DEBUG_END###`)
-}
 
 const SOURCE_REFERERS: Record<string, string> = {
   wy: 'https://music.163.com/',
@@ -19,29 +19,28 @@ const SOURCE_REFERERS: Record<string, string> = {
 }
 
 class LxmHeadlessServer {
-  private webViewRef: React.RefObject<any> | null = null
+  private webViewRef: React.RefObject<any> = null
   private isReady = false
   private pendingMessages: string[] = []
   private proxyPort = -1
-  private prewarmedUrl = ''
-  private prewarmSongId = ''
 
-  setWebViewRef(ref: React.RefObject<any>) { this.webViewRef = ref }
+  setWebViewRef(ref: React.RefObject<any>) {
+    this.webViewRef = ref
+  }
 
   async initProxy() {
     if (this.proxyPort > 0) return this.proxyPort
-    if (!LocalProxy) { wb('Proxy', 'LocalProxy 原生模块缺失，回退直连'); return -1 }
     try {
       this.proxyPort = await LocalProxy.start()
-      wb('Proxy', '本地代理已启动', { port: this.proxyPort })
+      webPlayerLog('proxy', 'local_proxy_started', { port: this.proxyPort })
       return this.proxyPort
     } catch (e: any) {
-      wb('Proxy', '代理启动失败，回退直连', { error: e?.message })
+      webPlayerLog('proxy', 'local_proxy_start_failed', { error: e?.message })
       return -1
     }
   }
 
-  proxyUrl(url: string): string {
+  proxyUrl(url: string, auth?: string): string {
     if (this.proxyPort <= 0 || !url.startsWith('http')) return url
     const mi = (playerState.playMusicInfo as any)?.musicInfo
     const source = mi?.source || ''
@@ -50,148 +49,170 @@ class LxmHeadlessServer {
       const bvid = (mi?.meta as any)?._bilibiliData?.bvid || (mi?.meta as any)?.albumName || ''
       if (bvid) referer = `https://www.bilibili.com/video/${bvid}`
     }
-    return `http://127.0.0.1:${this.proxyPort}/proxy?url=${encodeURIComponent(url)}&referer=${encodeURIComponent(referer)}`
+    let result = `http://127.0.0.1:${this.proxyPort}/proxy?url=${encodeURIComponent(url)}&referer=${encodeURIComponent(referer)}`
+    if (auth) result += `&auth=${encodeURIComponent(auth)}`
+    return result
   }
 
   stopProxy() {
-    if (this.proxyPort > 0 && LocalProxy) {
+    if (this.proxyPort > 0) {
       LocalProxy.stop()
       this.proxyPort = -1
     }
   }
 
   setReady(ready: boolean) {
-    const pendingCount = this.pendingMessages.length
-    wb('Ready', ready ? 'WebView 已就绪' : 'WebView 未就绪', { pendingCount, webViewRefExists: !!this.webViewRef?.current })
     this.isReady = ready
     if (ready) {
       this.initProxy()
-      if (pendingCount > 0) { wb('Ready', '刷新待发消息', { count: pendingCount }); this.pendingMessages.forEach(m => this.sendRaw(m)); this.pendingMessages = [] }
+      if (this.pendingMessages.length > 0) {
+        this.pendingMessages.forEach((m) => this.sendRaw(m))
+        this.pendingMessages = []
+      }
     }
   }
 
   private sendRaw(json: string) {
     try {
       const js = `window.__handleRNMessage && window.__handleRNMessage(${JSON.stringify(json)})`
-      if (!this.webViewRef?.current) { wb('Send', 'webViewRef 为空，无法发送'); return }
+      if (!this.webViewRef?.current) return
       this.webViewRef.current.injectJavaScript(js)
-      wb('Send', '消息已注入', { type: JSON.parse(json).type, jsLen: js.length })
-    } catch (e: any) { wb('Send', '注入失败', { error: e?.message }) }
+    } catch (e: any) {
+      webPlayerLog('rn_to_web', 'inject_script_failed', { error: e?.message })
+    }
   }
 
   send(type: string, data: Record<string, any> = {}) {
-    if (type === 'loadAndPlay' && data.url && data.url.includes('bilivideo.com') && !data.url.includes('mcdn.bilivideo')) {
-      data.url = this.proxyUrl(data.url)
-      wb('Send', 'bilibili非mcdn，通过OkHttp代理', { urlLen: data.url.length })
+    if (type === 'loadAndPlay' && data.url) {
+      const isLocal = data.url.includes('127.0.0.1') || data.url.startsWith('file://')
+      if (!isLocal) {
+        const webdavUrl = settingState.setting['sync.webdav.url']
+        let auth: string | undefined
+        if (webdavUrl) {
+          const baseUrl = webdavUrl.endsWith('/') ? webdavUrl.slice(0, -1) : webdavUrl
+          if (data.url.startsWith(baseUrl + '/') || data.url === baseUrl) {
+            const username = settingState.setting['sync.webdav.username']
+            const password = settingState.setting['sync.webdav.password']
+            if (username && password) auth = 'Basic ' + btoa(`${username}:${password}`)
+          }
+        }
+        data.url = this.proxyUrl(data.url, auth)
+      }
     }
     const msg = JSON.stringify({ type, ...data })
-    if (!this.isReady) { wb('Send', '未就绪，排队', { type, queueLen: this.pendingMessages.length + 1 }); this.pendingMessages.push(msg); return }
+    const logData: Record<string, any> = { ...data }
+    if (typeof logData.url === 'string' && logData.url.includes('auth=')) {
+      logData.url = logData.url.replace(/auth=[^&]+/, 'auth=***')
+    }
+    if (type === 'loadAndPlay') delete logData.lrc
+    if (type === 'loadPlaylist') logData.list = `[${logData.list?.length ?? 0} songs]`
+    if (!this.isReady) {
+      this.pendingMessages.push(msg)
+      return
+    }
+    webPlayerLog('rn_to_web', type, logData)
     this.sendRaw(msg)
   }
 
-  private static QUALITY_FALLBACK = ['320k', '128k'] as const
-
-  /**
-   * 预取当前歌曲的音频 URL 到缓存，避免进入律动后 WebView 才开始拉流导致首帧无缓冲播放失败。
-   * getSongUrl 内部有 URL 缓存，prewarm 后 dispatch 直接命中缓存，秒级出流。
-   */
-  async prewarm() {
+  async getSongUrl(): Promise<string> {
     const pMusicInfo = (playerState.playMusicInfo as any)?.musicInfo
-    const id = pMusicInfo?.id || ''
-    if (!id || id === this.prewarmSongId) return
-    wb('Prewarm', '开始预取', { id })
-    this.prewarmSongId = id
-    try {
-      this.prewarmedUrl = await this.getSongUrl()
-      wb('Prewarm', '预取完成', { urlLen: this.prewarmedUrl?.length || 0 })
-    } catch (e: any) {
-      this.prewarmedUrl = ''
-      wb('Prewarm', '预取失败', { error: e?.message })
-    }
-  }
+    if (!pMusicInfo) return ''
 
-  /** 返回预取 URL，仅当预取所对应的歌曲未变时才有效；切歌后返回空串（回退现拉） */
-  getPrewarmedUrl(songId?: string) {
-    if (songId && songId !== this.prewarmSongId) return ''
-    return this.prewarmedUrl
-  }
-
-  async getSongUrl(isRefresh = false): Promise<string> {
-    const pMusicInfo = (playerState.playMusicInfo as any)?.musicInfo
-    wb('URL', '开始获取', { hasMusicInfo: !!pMusicInfo, isRefresh })
-    if (!pMusicInfo) { wb('URL', '无 musicInfo，返回空'); return '' }
-
-    const available = Object.keys((pMusicInfo.meta as any)?._qualitys ?? {}) as string[]
-    const qualitiesToTry = LxmHeadlessServer.QUALITY_FALLBACK.filter(q => available.includes(q) || q === '128k')
-    wb('URL', '音质降级链', { qualitiesToTry, available })
-
-    for (const q of qualitiesToTry) {
+    const isWebDAVMusic = 'webdav' in pMusicInfo.meta && (pMusicInfo.meta as any).webdav === true
+    if (isWebDAVMusic) {
       try {
-        wb('URL', '尝试音质', { quality: q, id: pMusicInfo.id })
-        const url = await getMusicUrl({ musicInfo: pMusicInfo, quality: q as any, isRefresh, allowToggleSource: false })
-        wb('URL', '获取结果', { quality: q, ok: !!url, urlLen: url?.length || 0 })
-        if (url && url.length > 10) {
-          wb('URL', '音质成功', { quality: q, urlLen: url.length })
+        await this.initProxy()
+        setStatusText('Web播放器: 获取WebDAV URL...')
+        webPlayerLog('get_url', 'webdav_song', { name: pMusicInfo.name })
+        const { getWebDAVDownloadUrl } = await import('@/core/webdavMusic/drive')
+        const url = await getWebDAVDownloadUrl(pMusicInfo)
+        if (url && url.startsWith('http')) {
+          webPlayerLog('get_url', 'webdav_direct_url', { url })
+          setStatusText('')
           return url
         }
-        wb('URL', 'URL 无效，尝试下一音质', { quality: q })
-      } catch (e: any) {
-        wb('URL', '音质失败', { quality: q, error: e?.message })
+        webPlayerLog('get_url', 'webdav_url_invalid', { url })
+        setStatusText('Web播放器: WebDAV URL获取失败')
+      } catch (err: any) {
+        webPlayerLog('get_url', 'webdav_get_url_failed', { error: err?.message })
+        setStatusText(`Web播放器: ${err?.message || '获取失败'}`)
       }
+      return ''
     }
 
-    wb('URL', '所有音质均失败')
+    if (!pMusicInfo.meta?._qualitys) return ''
+
+    const preferredQuality = getPreferredQuality(pMusicInfo.source)
+    const quality = getPlayQuality(preferredQuality, pMusicInfo, true)
+    try {
+      setStatusText('Web播放器: 获取URL...')
+      webPlayerLog('get_url', 'fetch_online_url_start', {
+        name: pMusicInfo.name,
+        source: pMusicInfo.source,
+        quality,
+      })
+
+      const url = await getMusicUrl({
+        musicInfo: pMusicInfo,
+        quality,
+        isRefresh: false,
+        allowToggleSource: true,
+      })
+
+      webPlayerLog('get_url', 'url_fetched', { url: url || 'empty', len: (url || '').length })
+
+      if (!url || url.length <= 10) {
+        webPlayerLog('get_url', 'url_empty_or_too_short', {})
+        setStatusText('Web播放器: 获取URL失败')
+        return ''
+      }
+
+      setStatusText('')
+      return url
+    } catch (err: any) {
+      webPlayerLog('get_url', 'fetch_error', { error: err?.message })
+      setStatusText(`Web播放器: ${err?.message || '获取失败'}`)
+    }
+
     return ''
   }
 
   async getPlaylist() {
-    wb('Playlist', '开始获取')
     try {
       const listId = playerState.playMusicInfo?.listId
-      wb('Playlist', 'listId', { listId })
-      if (!listId) { wb('Playlist', '无 listId，返回空'); return [] }
+      if (!listId) return []
       const list = getListMusicSync(listId)
-      wb('Playlist', '列表长度', { len: list?.length || 0, firstSong: list?.[0]?.name })
-      if (!list?.length) { wb('Playlist', '列表为空'); return [] }
-      return list.map((t: any, i: number) => ({ id: String(t.id || ''), title: t.name || t.title || '', artist: t.singer || t.artist || '', index: i }))
-    } catch (e: any) {
-      wb('Playlist', '获取失败', { error: e?.message })
+      if (!list?.length) return []
+      return list.map((track, index) => ({
+        id: String(track.id || ''),
+        title: track.name || track.title || '',
+        artist: track.singer || track.artist || '',
+        index,
+      }))
+    } catch {
       return []
     }
   }
 
   async getLrc(): Promise<string> {
     const pMusicInfo = (playerState.playMusicInfo as any)?.musicInfo
-    wb('LRC', '开始获取', { hasMusicInfo: !!pMusicInfo, id: pMusicInfo?.id, name: pMusicInfo?.name })
-    if (!pMusicInfo) { wb('LRC', '无 musicInfo，返回空'); return '' }
+    if (!pMusicInfo) return ''
 
-    // 优先从 playerState 读取（如果主应用已加载过歌词）
     const cached = (playerState as any).musicInfo?.lrc
-    wb('LRC', '检查缓存', { hasCached: !!cached, cachedLen: cached?.length })
-    if (cached && cached.length > 10) {
-      wb('LRC', '从缓存读取歌词', { len: cached.length })
-      return cached
-    }
+    if (cached && cached.length > 10) return cached
 
-    // 缓存没有则主动请求
-    wb('LRC', '缓存无，调用 API')
     try {
-      const info = await getLyricInfo({ musicInfo: pMusicInfo as any, isRefresh: false, allowToggleSource: false })
-      wb('LRC', 'API 返回', { hasInfo: !!info, infoKeys: info ? Object.keys(info) : null, lyricLen: info?.lyric?.length })
-      // API 返回的字段是 lyric，不是 lrc
+      const info = await getLyricInfo({
+        musicInfo: pMusicInfo as any,
+        isRefresh: false,
+        allowToggleSource: false,
+      })
       const lrcText = info?.lyric || ''
-      if (lrcText && lrcText.length > 10) {
-        wb('LRC', 'API 获取歌词成功', { len: lrcText.length })
-        return lrcText
-      }
-    } catch (e: any) {
-      wb('LRC', 'API 获取歌词失败', { error: e?.message, stack: e?.stack?.substring(0, 200) })
-    }
+      if (lrcText && lrcText.length > 10) return lrcText
+    } catch {}
 
-    wb('LRC', '最终无歌词')
     return ''
   }
-
 }
 
 export const lxmHeadlessServer = new LxmHeadlessServer()

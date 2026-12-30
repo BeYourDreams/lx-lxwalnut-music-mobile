@@ -13,14 +13,14 @@ import { updateSetting } from '@/core/common'
 import { checkUpdate } from '@/core/version'
 import { initDeeplink } from '@/core/init/deeplink'
 import settingState from '@/store/setting/state'
-import { repository } from '../../../package.json'
-
-const openHomePage = () => {
-  void openUrl(`${repository.url.replace(/^git\+/, '').replace(/\.git$/, '')}#readme`)
-}
+import { localizeZhTw } from '@/lang/zhTw'
 
 const Content = () => {
   const theme = useTheme()
+
+  const openHomePage = () => {
+    void openUrl('https://github.com/WalnutBai/lx-lxwalnut-music-mobile#readme')
+  }
   const openLicensePage = () => {
     void openUrl('http://www.apache.org/licenses/LICENSE-2.0')
   }
@@ -51,7 +51,7 @@ const Content = () => {
           许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。{'\n'}
         </Text>
         <Text selectable style={styles.text}>
-          词语约定：本协议中的“本项目”指 LX-N Music
+          词语约定：本协议中的“本项目”指 LX-X Music
           移动版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。
           {'\n'}
         </Text>
@@ -152,12 +152,10 @@ const Content = () => {
 const Footer = ({ componentId }: { componentId: string }) => {
   const theme = useTheme()
   const isAgreePact = useSettingValue('common.isAgreePact')
-  // const checkUpdate = useDispatch('common', 'checkUpdate')
   const [time, setTime] = useState(5)
 
   const handleRejct = () => {
     exitApp()
-    // Navigation.dismissOverlay(componentId)
   }
 
   const handleConfirm = () => {
@@ -168,13 +166,15 @@ const Footer = ({ componentId }: { componentId: string }) => {
       setTimeout(() => {
         Alert.alert(
           '',
-          Buffer.from(
-            'e69cace8bdafe4bbb6e5ae8ce585a8e5858de8b4b9e4b894e5bc80e6ba90efbc8ce5a682e69e9ce4bda0e698afe88ab1e992b1e8b4ade4b9b0e79a84efbc8ce8afb7e79bb4e68ea5e7bb99e5b7aee8af84efbc810a0a5468697320736f667477617265206973206672656520616e64206f70656e20736f757263652e',
-            'hex'
-          ).toString(),
+          localizeZhTw(
+            Buffer.from(
+              'e69cace8bdafe4bbb6e5ae8ce585a8e5858de8b4b9e4b894e5bc80e6ba90efbc8ce5a682e69e9ce4bda0e698afe88ab1e992b1e8b4ade4b9b0e79a84efbc8ce8afb7e79bb4e68ea5e7bb99e5b7aee8af84efbc810a0a5468697320736f667477617265206973206672656520616e64206f70656e20736f757263652e',
+              'hex'
+            ).toString()
+          ),
           [
             {
-              text: Buffer.from('e5a5bde79a8420284f4b29', 'hex').toString(),
+              text: localizeZhTw(Buffer.from('e5a5bde79a8420284f4b29', 'hex').toString()),
               onPress: () => {
                 void checkUpdate()
                 void initDeeplink()

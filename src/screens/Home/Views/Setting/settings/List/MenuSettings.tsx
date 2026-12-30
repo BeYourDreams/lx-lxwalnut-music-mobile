@@ -1,12 +1,9 @@
-import { memo } from 'react';
-import { View, StyleSheet } from 'react-native';
-import SubTitle from '../../components/SubTitle';
-import CheckBox from '@/components/common/CheckBox';
-import { useI18n } from '@/lang';
-import { useSettingValue } from '@/store/setting/hook';
-import { updateSetting } from '@/core/common';
-import { createStyle } from '@/utils/tools';
-import { useTheme } from '@/store/theme/hook';
+import { memo, useMemo } from 'react'
+
+import SwitchItem from '../../components/SwitchItem'
+import { useI18n } from '@/lang'
+import { useSettingValue } from '@/store/setting/hook'
+import { updateSetting } from '@/core/common'
 
 type MenuSettingKey =
   | 'menu.playLater'
@@ -14,53 +11,60 @@ type MenuSettingKey =
   | 'menu.playMV'
   | 'menu.songDetail'
   | 'menu.dislike'
+  | 'menu.downloadOneDrive'
+  | 'menu.downloadWebDav'
+  | 'menu.downloadWyCloud'
 
-const SettingItem = ({ settingKey, label }: { settingKey: MenuSettingKey; label: string }) => {
-  const value = useSettingValue(settingKey);
-  const handleChange = (newValue: boolean) => {
-    updateSetting({ [settingKey]: newValue });
-  };
+interface RowProps {
+  settingKey: MenuSettingKey
+  label: string
+  labelEn: string
+  last?: boolean
+}
+
+const MenuRow = memo(({ settingKey, label, labelEn, last }: RowProps) => {
+  const value = useSettingValue(settingKey)
 
   return (
-    <CheckBox
-      check={value}
-      onChange={handleChange}
+    <SwitchItem
       label={label}
+      labelEn={labelEn}
+      value={value}
+      last={last}
+      onChange={(next) => {
+        updateSetting({ [settingKey]: next } as Partial<LX.AppSetting>)
+      }}
     />
-  );
-};
+  )
+})
 
 export default memo(() => {
-  const t = useI18n();
-  
-  return (
-    <SubTitle title="菜单设置">
-      <View 
-        style={[
-          styles.content,
-          { 
-            backgroundColor: 'transparent',
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: 'rgba(128, 128, 128, 0.2)',
-            borderRadius: 8,
-          }
-        ]}
-      >
-        <SettingItem settingKey="menu.playLater" label={t('play_later')} />
-        <SettingItem settingKey="menu.share" label={t('copy_name')} />
-        <SettingItem settingKey="menu.playMV" label={'播放MV'} />
-        <SettingItem settingKey="menu.songDetail" label={t('music_source_detail')} />
-        <SettingItem settingKey="menu.dislike" label={t('dislike')} />
-      </View>
-    </SubTitle>
-  );
-});
+  const t = useI18n()
 
-const styles = createStyle({
-  content: {
-    marginTop: 5,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingLeft: -25,
-  },
-});
+  const items = useMemo<Array<{ key: MenuSettingKey; label: string; labelEn: string }>>(
+    () => [
+      { key: 'menu.dislike', label: t('dislike'), labelEn: 'dislike' },
+      { key: 'menu.playLater', label: t('play_later'), labelEn: 'later' },
+      { key: 'menu.playMV', label: '播放MV', labelEn: 'mv' },
+      { key: 'menu.share', label: t('copy_name'), labelEn: 'share' },
+      { key: 'menu.downloadWyCloud', label: '下载到网易云盘', labelEn: 'wy cloud' },
+      { key: 'menu.downloadWebDav', label: '下载到 WebDAV', labelEn: 'webdav' },
+      { key: 'menu.downloadOneDrive', label: '下载到 OneDrive', labelEn: 'onedrive' },
+    ],
+    [t]
+  )
+
+  return (
+    <>
+      {items.map((item, index) => (
+        <MenuRow
+          key={item.key}
+          settingKey={item.key}
+          label={item.label}
+          labelEn={item.labelEn}
+          last={index === items.length - 1}
+        />
+      ))}
+    </>
+  )
+})

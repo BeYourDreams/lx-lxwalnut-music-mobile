@@ -1,7 +1,7 @@
 {
   "name": "lx-lxwalnut-music-mobile",
-  "version": "26.08.07",
-  "versionCode": 260807,
+  "version": "26.12.29.3",
+  "versionCode": 26122903,
   "private": true,
   "scripts": {
     "dev": "react-native run-android --active-arch-only",
@@ -10,17 +10,21 @@
     "sc": "react-native start --reset-cache",
     "rd": "react-devtools",
     "menu": "adb shell input keyevent 82",
+    "prebundle-android": "node scripts/generate-build-info.js",
     "bundle-android": "react-native bundle --platform android --dev true --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res",
+    "prebuild-test": "node scripts/generate-build-info.js",
     "build-test": "react-native bundle --platform android --dev true --entry-file index.js --bundle-output index.android.bundle --assets-dest res",
     "pack:android:debug": "cd android && gradlew.bat assembleDebug",
+    "prepack:android:debug": "node scripts/generate-build-info.js",
     "pack": "npm run pack:android",
     "pack:android": "cd android && gradlew.bat assembleRelease",
+    "prepack:android": "node scripts/generate-build-info.js",
     "clear": "cd android && gradlew.bat clean",
-    "clear:full": "git clean -fdx -e android/keystore.properties -e android/app/*.keystore",
+    "clear:full": "git clean -fdx -e android/keystore.properties -e android/app/*.keystore -e scripts/rntp-eq",
     "build:theme": "node src/theme/themes/createThemes.js",
+    "test:unit": "node scripts/run-autotest.js",
     "publish": "node publish",
-    "postinstall": "node patchMediaLayout.js",
-    "typecheck": "tsc --noEmit"
+    "postinstall": "node scripts/apply-rntp-eq-patch.js && node patchMediaLayout.js && node scripts/apply-rnn-edge-to-edge-patch.js && node scripts/apply-rnn-transition-crash-patch.js && node scripts/apply-slider-patch.js && node scripts/apply-file-system-multi-patch.js && node scripts/apply-rn-fetch-blob-patch.js && node scripts/apply-rnv-fullscreen-cutout-patch.js && node scripts/apply-rntp-foreground-patch.js && node scripts/apply-fast-image-uimanager-patch.js && node scripts/apply-local-media-metadata-patch.js"
   },
   "engines": {
     "node": ">= 18",
@@ -28,7 +32,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/beyourdreams/lx-lxwalnut-music-mobile.git"
+    "url": "git+https://github.com/BeYourDreams/lx-lxwalnut-music-mobile.git"
   },
   "keywords": [
     "music-player",
@@ -40,9 +44,9 @@
   },
   "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/beyourdreams/lx-lxwalnut-music-mobile/issues"
+    "url": "https://github.com/BeYourDreams/lx-lxwalnut-music-mobile/issues"
   },
-  "homepage": "https://github.com/beyourdreams/lx-lxwalnut-music-mobile#readme",
+  "homepage": "https://github.com/BeYourDreams/lx-lxwalnut-music-mobile#readme",
   "dependencies": {
     "@craftzdog/react-native-buffer": "^6.0.5",
     "@d11/react-native-fast-image": "^8.13.0",
@@ -51,14 +55,19 @@
     "@react-native-community/cli-platform-android": "12.3.7",
     "@react-native-community/slider": "^4.5.5",
     "@react-native-cookies/cookies": "^6.2.1",
+    "@react-native-masked-view/masked-view": "^0.3.2",
+    "@shopify/react-native-skia": "^1.12.4",
+    "@vibrant/quantizer-mmcq": "^4.0.4",
     "axios": "^1.12.2",
     "crypto-js": "^4.2.0",
     "he": "^1.2.0",
     "iconv-lite": "^0.6.3",
+    "jpeg-js": "^0.4.4",
     "lrc-file-parser": "^2.4.1",
     "message2call": "^0.1.3",
     "node-forge": "^1.4.0",
     "pako": "^2.1.0",
+    "qrcode-generator": "^2.0.4",
     "react": "18.2.0",
     "react-devtools": "^6.1.5",
     "react-native": "0.73.11",
@@ -66,6 +75,7 @@
     "react-native-exception-handler": "^2.10.10",
     "react-native-file-system": "github:lyswhut/react-native-file-system#2a37b90dbb8d37c5180777d0bf0d4f160812b0c1",
     "react-native-fs": "^2.20.0",
+    "react-native-linear-gradient": "^2.8.3",
     "react-native-local-media-metadata": "github:lyswhut/react-native-local-media-metadata#f2d03999413fa8fc9b0a25cde07c18d1a56988f0",
     "react-native-navigation": "7.39.2",
     "react-native-pager-view": "6.7.0",
@@ -80,6 +90,7 @@
     "react-native-video": "^6.17.0",
     "react-native-webview": "^13.16.0",
     "rn-fetch-blob": "^0.12.0",
+    "upng-js": "^2.1.0",
     "webdav": "^5.8.0"
   },
   "devDependencies": {
@@ -87,10 +98,9 @@
     "@babel/plugin-proposal-export-namespace-from": "^7.18.9",
     "@babel/preset-env": "^7.26.7",
     "@babel/runtime": "^7.26.7",
-    "@react-native/babel-preset": "^0.74.89",
-    "@react-native/metro-config": "^0.74.89",
-    "@react-native/typescript-config": "^0.74.89",
-    "@tsconfig/react-native": "^3.0.5",
+    "@react-native/babel-preset": "0.74.89",
+    "@react-native/metro-config": "0.74.89",
+    "@react-native/typescript-config": "0.74.89",
     "@types/crypto-js": "^4.2.2",
     "@types/he": "^1.2.3",
     "@types/node-forge": "^1.3.14",
@@ -101,8 +111,6 @@
     "babel-plugin-module-resolver": "^5.0.2",
     "babel-plugin-transform-remove-console": "^6.9.4",
     "changelog-parser": "^3.0.1",
-    "opentype": "^0.1.2",
-    "svg2ttf": "^6.1.0",
     "typescript": "^5.7.3"
   }
 }

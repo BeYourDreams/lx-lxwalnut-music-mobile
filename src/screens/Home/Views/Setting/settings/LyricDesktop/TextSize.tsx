@@ -1,66 +1,34 @@
-import { memo, useCallback, useState } from 'react'
-import { View } from 'react-native'
-
-import SubTitle from '../../components/SubTitle'
-import Slider, { type SliderProps } from '../../components/Slider'
-import { useI18n } from '@/lang'
-import { useSettingValue } from '@/store/setting/hook'
-import { useTheme } from '@/store/theme/hook'
-import { createStyle } from '@/utils/tools'
-import Text from '@/components/common/Text'
-import { setDesktopLyricTextSize } from '@/core/desktopLyric'
+import { memo } from 'react'
 import { updateSetting } from '@/core/common'
+import { setDesktopLyricTextSize } from '@/core/desktopLyric'
+import { useSettingValue } from '@/store/setting/hook'
+import { useI18n } from '@/lang'
+import LyricSlider from './LyricSlider'
 
-export default memo(() => {
+const MIN = 100
+const MAX = 500
+const DEFAULT = 180
+
+export default memo(({ last = false }: { last?: boolean }) => {
   const t = useI18n()
-  const fontSize = useSettingValue('desktopLyric.style.fontSize')
-  const theme = useTheme()
-  const [sliderSize, setSliderSize] = useState(fontSize)
-  const [isSliding, setSliding] = useState(false)
-  const handleSlidingStart = useCallback<NonNullable<SliderProps['onSlidingStart']>>(() => {
-    setSliding(true)
-  }, [])
-  const handleValueChange = useCallback<NonNullable<SliderProps['onValueChange']>>((value) => {
-    setSliderSize(value)
-  }, [])
-  const handleSlidingComplete = useCallback<NonNullable<SliderProps['onSlidingComplete']>>(
-    (value) => {
-      if (fontSize == value) return
-      void setDesktopLyricTextSize(value)
-        .then(() => {
-          updateSetting({ 'desktopLyric.style.fontSize': value })
-        })
-        .finally(() => {
-          setSliding(false)
-        })
-    },
-    [fontSize]
-  )
+  const stored = useSettingValue('desktopLyric.style.fontSize')
+  const value = Math.min(MAX, Math.max(MIN, Number.isFinite(stored) ? stored : DEFAULT))
 
   return (
-    <SubTitle title={t('setting_lyric_desktop_text_size')}>
-      <View style={styles.content}>
-        <Text style={{ color: theme['c-primary-font'] }}>{isSliding ? sliderSize : fontSize}</Text>
-        <Slider
-          minimumValue={100}
-          maximumValue={500}
-          onSlidingComplete={handleSlidingComplete}
-          onValueChange={handleValueChange}
-          onSlidingStart={handleSlidingStart}
-          step={2}
-          value={fontSize}
-        />
-      </View>
-    </SubTitle>
+    <LyricSlider
+      label={t('setting_lyric_desktop_text_size')}
+      labelEn="Size"
+      value={value}
+      min={MIN}
+      max={MAX}
+      step={2}
+      active={value !== DEFAULT}
+      last={last}
+      onCommit={(next) => {
+        void setDesktopLyricTextSize(next).then(() => {
+          updateSetting({ 'desktopLyric.style.fontSize': next })
+        })
+      }}
+    />
   )
-})
-
-const styles = createStyle({
-  content: {
-    flexGrow: 0,
-    flexShrink: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-  },
 })

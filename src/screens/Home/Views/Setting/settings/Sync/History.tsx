@@ -1,10 +1,10 @@
 import { memo, useRef, useState, useCallback, useImperativeHandle, forwardRef } from 'react'
 import { View, TouchableOpacity, ScrollView } from 'react-native'
-// import { gzip, ungzip } from 'pako'
 import { Icon } from '@/components/common/Icon'
 
-import Button from '../../components/Button'
-import { getSyncHostHistory, removeSyncHostHistory, setSyncHost } from '@/plugins/sync/data'
+import AkButton from '../../prts/AkButton'
+import { useAk } from '../../prts/useAk'
+import { getSyncHostHistory, removeSyncHostHistory } from '@/plugins/sync/data'
 import Popup, { type PopupType } from '@/components/common/Popup'
 import { BorderWidths } from '@/theme'
 import Text from '@/components/common/Text'
@@ -29,14 +29,6 @@ const HistoryListItem = ({
   const theme = useTheme()
   const handleSetHost = () => {
     onSelect(index)
-    // setHost({
-    //   host: item.host,
-    //   port: item.port,
-    // })
-    // setSyncHost({
-    //   host: item.host,
-    //   port: item.port,
-    // })
   }
   const handleRemove = () => {
     onRemove(index)
@@ -48,7 +40,7 @@ const HistoryListItem = ({
         <Text numberOfLines={1}>{item}</Text>
       </TouchableOpacity>
       <TouchableOpacity onPress={handleRemove} style={styles.listBtn}>
-        <Icon name="remove" color={theme['c-font-label']} size={12} />
+        <Icon name="trash-outline" color={theme['c-font-label']} size={12} />
       </TouchableOpacity>
     </View>
   )
@@ -64,7 +56,6 @@ const HistoryList = forwardRef<HistoryListType, HistoryListProps>(({ onSelect },
   const popupRef = useRef<PopupType>(null)
   const [visible, setVisible] = useState(false)
   const [list, setList] = useState<SyncHistoryItem[]>([])
-  // const isUnmountedRef = useRef(true)
   const theme = useTheme()
   const t = useI18n()
 
@@ -131,6 +122,7 @@ const HistoryList = forwardRef<HistoryListType, HistoryListProps>(({ onSelect },
 
 export default memo(({ setHost }: { setHost: (host: string) => void }) => {
   const t = useI18n()
+  const { s } = useAk()
   const isEnableSync = useSettingValue('sync.enable')
   const listRef = useRef<HistoryListType>(null)
 
@@ -140,15 +132,14 @@ export default memo(({ setHost }: { setHost: (host: string) => void }) => {
 
   const handleSelect = (item: SyncHistoryItem) => {
     setHost(item)
-    void setSyncHost(item)
   }
 
   return (
     <>
-      <View style={styles.btn}>
-        <Button disabled={isEnableSync} onPress={showPopup}>
+      <View style={{ flexDirection: 'row', paddingHorizontal: s(12), paddingTop: s(2), paddingBottom: s(12) }}>
+        <AkButton size="sm" variant="ghost" disabled={isEnableSync} onPress={showPopup}>
           {t('setting_sync_history')}
-        </Button>
+        </AkButton>
       </View>
       <HistoryList ref={listRef} onSelect={handleSelect} />
     </>
@@ -156,11 +147,6 @@ export default memo(({ setHost }: { setHost: (host: string) => void }) => {
 })
 
 const styles = createStyle({
-  btn: {
-    flexDirection: 'row',
-    marginLeft: 25,
-    marginBottom: 15,
-  },
   tipText: {
     textAlign: 'center',
     marginTop: 15,

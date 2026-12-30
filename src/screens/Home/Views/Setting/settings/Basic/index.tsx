@@ -1,50 +1,64 @@
-import { memo } from 'react'
+﻿import { memo } from 'react'
 
-import Theme from '../Theme'
+import { EnterBlock } from '@/components/common/EnterAnim'
 import Section from '../../components/Section'
-import Source from './Source'
-import SourceName from './SourceName'
 import Language from './Language'
 import FontSize from './FontSize'
 import ShareType from './ShareType'
+import SplitLeaderboard from './SplitLeaderboard'
+import IsUseSystemFileSelector from './IsUseSystemFileSelector'
 import IsStartupAutoPlay from './IsStartupAutoPlay'
 import IsStartupPushPlayDetailScreen from './IsStartupPushPlayDetailScreen'
-import IsAutoHidePlayBar from './IsAutoHidePlayBar'
 import IsHomePageScroll from './IsHomePageScroll'
-import IsShowBackBtn from './IsShowBackBtn'
-import IsShowExitBtn from './IsShowExitBtn'
-import IsUseSystemFileSelector from './IsUseSystemFileSelector'
-import IsAlwaysKeepStatusbarHeight from './IsAlwaysKeepStatusbarHeight'
+import ShowSidebarFooter from './ShowSidebarFooter'
+import LandscapeMode from './LandscapeMode'
+import ImmersiveFullscreen from './ImmersiveFullscreen'
 import DrawerLayoutPosition from './DrawerLayoutPosition'
+import SidebarDisplay from './SidebarDisplay'
+import OnlinePlatformVisibility from './OnlinePlatformVisibility'
 import { useI18n } from '@/lang/i18n'
-import WyCookie from './WyCookie'
-import NavMenu from './NavMenu'
 
 export default memo(() => {
   const t = useI18n()
 
   return (
-    <Section title={t('setting_basic')}>
-      <IsStartupAutoPlay />
-      {/*<IsStartupPushPlayDetailScreen />*/}
-      {global.lx.isCarMode ? (
-        <>
-          <IsShowBackBtn />
-          <IsShowExitBtn />
-        </>
-      ) : null}
-      <IsHomePageScroll />
-      <IsUseSystemFileSelector />
-      <IsAlwaysKeepStatusbarHeight />
-      <Theme />
-      <DrawerLayoutPosition />
-      <NavMenu />
-      <Language />
-      <FontSize />
-      <ShareType />
-      <Source />
-      <SourceName />
-      <WyCookie />
-    </Section>
+    <>
+      <EnterBlock>
+        <Section
+          title={t('setting_basic_group_general')}
+          index="01"
+          count={5}
+          sectionId="setting_basic_general"
+        >
+          <SplitLeaderboard />
+          <IsUseSystemFileSelector />
+          <IsStartupAutoPlay />
+          <IsStartupPushPlayDetailScreen />
+          <IsHomePageScroll />
+        </Section>
+      </EnterBlock>
+      <EnterBlock>
+        <Section
+          title={t('setting_basic_group_interface')}
+          index="02"
+          count={7}
+          sectionId="setting_basic_interface"
+        >
+          <Language />
+          <ShareType />
+          <LandscapeMode />
+          <ImmersiveFullscreen />
+          <DrawerLayoutPosition />
+          <FontSize />
+          <ShowSidebarFooter last />
+        </Section>
+      </EnterBlock>
+      <EnterBlock>
+        <SidebarDisplay />
+      </EnterBlock>
+      <EnterBlock>
+        <OnlinePlatformVisibility />
+      </EnterBlock>
+    </>
   )
 })

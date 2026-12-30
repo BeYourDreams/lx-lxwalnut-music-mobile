@@ -1,5 +1,5 @@
-import Event from './Event';
-import { saveUserList, removeListMusics, saveListMusics } from '@/utils/data';
+import Event from './Event'
+import { saveUserList, removeListMusics, saveListMusics } from '@/utils/data'
 import {
   userLists,
   userListCreate,
@@ -15,272 +15,258 @@ import {
   listMusicUpdatePosition,
   listMusicClear,
   allMusicList,
-} from '@/utils/listManage';
-import { LIST_IDS } from '@/config/constant';
-import { setActiveList, setUserList } from '@/core/list';
-import listState from '@/store/list/state';
-import { markListsChanged } from '@/core/sync/webdavSync';
-import { logOperation } from '@/core/sync/opQueue';
+  getListMusicsForEdit,
+  loadUserListsForEdit,
+} from '@/utils/listManage'
+import { LIST_IDS } from '@/config/constant'
+import { setActiveList, setUserList } from '@/core/list'
+import listState from '@/store/list/state'
+const markListsChanged = () => global.app_event.webdavSyncChanged('lists')
+
+let pendingListWrite: Promise<void> = Promise.resolve()
+const queueListWrite = <T>(task: () => Promise<T>): Promise<T> => {
+  const current = pendingListWrite.then(task)
+  pendingListWrite = current.then(() => {}, () => {})
+  return current
+}
+
 
 const updateUserList = async (userLists: LX.List.UserListInfo[]) => {
-  await saveUserList(userLists);
-  setUserList(userLists);
-};
+  await saveUserList(userLists)
+  setUserList(userLists)
+}
 
 const checkListExist = (changedIds: string[]) => {
-  const index = changedIds.indexOf(listState.activeListId);
-  if (index < 0 || listState.allList.some((l) => l.id == listState.activeListId)) return;
-  setActiveList(LIST_IDS.DEFAULT);
-};
+  const index = changedIds.indexOf(listState.activeListId)
+  if (index < 0 || listState.allList.some((l) => l.id == listState.activeListId)) return
+  setActiveList(LIST_IDS.DEFAULT)
+}
 
-export const checkUpdateList = async (changedIds: string[]) => {
-  if (!changedIds.length) return;
+const checkUpdateList = async (changedIds: string[]) => {
+  if (!changedIds.length) return
   await saveListMusics(
-    changedIds.map((id) => ({ id, musics: allMusicList.get(id) as LX.List.ListMusics })),
-  );
-  global.app_event.myListMusicUpdate(changedIds);
-};
+    changedIds.map((id) => ({ id, musics: allMusicList.get(id) as LX.List.ListMusics }))
+  )
+  global.app_event.myListMusicUpdate(changedIds)
+}
 
 const fixListIdType = (lists: LX.List.UserListInfo[] | LX.List.UserListInfoFull[]) => {
   for (const list of lists) {
     if (typeof list.sourceListId == 'number') {
-      list.sourceListId = String(list.sourceListId);
+      list.sourceListId = String(list.sourceListId)
       if (typeof list.id == 'number') {
-        list.id = String(list.id);
+        list.id = String(list.id)
       }
     }
   }
-};
+}
 
-export class ListEvent extends Event {
-  /**
-   * 现有歌曲列表更改时触发的事件
-   * @param ids
-   */
+class ListEvent extends Event {
   // list_music_changed(ids: string[]) {
   //   this.emit('list_music_changed', ids)
   // }
 
-  /**
-   * 每日推荐歌曲替换
-   * @param oldMusicInfoId 要被替换掉的歌曲ID
-   * @param newMusicInfo 替换上的新歌曲信息
-   */
   daily_rec_music_replace(oldMusicInfoId: string, newMusicInfo: LX.Music.MusicInfoOnline | null) {
-    this.emit('daily_rec_music_replace', oldMusicInfoId, newMusicInfo);
-  };
-  /**
-   * 覆盖整个列表数据
-   * @param listData 列表数据
-   * @param isRemote 是否属于远程操作
-   */
-  async list_data_overwrite( listData: MakeOptional<LX.List.ListDataFull, 'tempList'>, isRemote: boolean = false ) {
-    fixListIdType(listData.userList);
-    const oldIds = userLists.map((l) => l.id);
-    const changedIds = listDataOverwrite(listData);
-    await updateUserList(userLists);
-    const removedList = oldIds.filter((id) => !allMusicList.has(id));
-    if (removedList.length) await removeListMusics(removedList);
-    const allListIds = [LIST_IDS.DEFAULT, LIST_IDS.LOVE, ...userLists.map((l) => l.id)];
-    if (changedIds.includes(LIST_IDS.TEMP)) allListIds.push(LIST_IDS.TEMP);
-    await saveListMusics([
-      ...allListIds.map((id) => ({ id, musics: allMusicList.get(id) as LX.List.ListMusics })),
-    ]);
-    global.app_event.myListMusicUpdate(changedIds);
-    this.emit('list_data_overwrite', listData, isRemote);
-    checkListExist(changedIds);
-    if (!isRemote) {
-      await logOperation({ action: 'list_data_overwrite', data: listData });
-      markListsChanged();
-    }
-  };
+    this.emit('daily_rec_music_replace', oldMusicInfoId, newMusicInfo)
+  }
+  readWebDAVLists<T>(read: () => Promise<T>) {
+    return queueListWrite(read)
+  }
 
-  /**
-   * 批量创建列表
-   * @param position 列表位置
-   * @param lists 列表信息
-   * @param isRemote 是否属于远程操作
-   */
+  repairWebDAVListMusics<T>(prepare: () => Promise<{ data: T; repairs: Array<{ id: string; musics: LX.List.ListMusics }> }>, current: () => boolean) {
+    return queueListWrite(async () => {
+      const { data, repairs } = await prepare()
+      const check = () => { if (!current()) throw new Error('歌单已变化，请重新查看') }
+      check()
+      if (!repairs.length) return { data, repaired: false }
+      await saveListMusics(repairs, check)
+      for (const { id, musics } of repairs) {
+        await listMusicOverwrite(id, musics)
+        this.emit('list_music_overwrite', id, musics, true)
+      }
+      global.app_event.myListMusicUpdate(repairs.map(({ id }) => id))
+      return { data, repaired: true }
+    })
+  }
+
+  applyWebDAVLists(prepare: () => Promise<{
+    incoming: LX.List.ListDataFull
+    previous: LX.List.ListDataFull
+  } | undefined>) {
+    return queueListWrite(async () => {
+      const data = await prepare()
+      if (!data) return false
+      const overwrite = ListEvent.prototype.list_data_overwrite
+      fixListIdType(data.incoming.userList)
+      const songLists = (value: LX.List.ListDataFull): Array<[string, LX.List.ListMusics]> => [
+        [LIST_IDS.DEFAULT, value.defaultList], [LIST_IDS.LOVE, value.loveList], [LIST_IDS.TEMP, value.tempList],
+        ...value.userList.map(list => [list.id, list.list] as [string, LX.List.ListMusics]),
+      ]
+      const previous = new Map(songLists(data.previous))
+      const changed = new Set(songLists(data.incoming).filter(([id, songs]) =>
+        previous.get(id) !== songs && JSON.stringify(previous.get(id)) !== JSON.stringify(songs)).map(([id]) => id))
+      try {
+        await overwrite.call(this, data.incoming, true, changed)
+      } catch (error) {
+        await overwrite.call(this, data.previous, true)
+        throw error
+      }
+      return true
+    })
+  }
+
+  async list_data_overwrite(
+    listData: MakeOptional<LX.List.ListDataFull, 'tempList'>,
+    isRemote: boolean = false,
+    writeIds?: ReadonlySet<string>,
+  ) {
+    fixListIdType(listData.userList)
+    const oldIds = userLists.map((l) => l.id)
+    const changedIds = listDataOverwrite(listData)
+    await updateUserList(userLists)
+    const removedList = oldIds.filter((id) => !allMusicList.has(id))
+    if (removedList.length) await removeListMusics(removedList)
+    const allListIds = [LIST_IDS.DEFAULT, LIST_IDS.LOVE, ...userLists.map((l) => l.id)]
+    if (changedIds.includes(LIST_IDS.TEMP)) allListIds.push(LIST_IDS.TEMP)
+    const toWrite = writeIds ? allListIds.filter(id => writeIds.has(id)) : allListIds
+    if (toWrite.length) await saveListMusics(toWrite.map(id => ({ id, musics: allMusicList.get(id) as LX.List.ListMusics })))
+    global.app_event.myListMusicUpdate(changedIds)
+    this.emit('list_data_overwrite', listData, isRemote)
+    checkListExist(changedIds)
+    if (!isRemote) markListsChanged()
+  }
+
   async list_create(position: number, lists: LX.List.UserListInfo[], isRemote: boolean = false) {
-    fixListIdType(lists);
+    await loadUserListsForEdit()
+    fixListIdType(lists)
     for (const list of lists) {
-      userListCreate({ ...list, position });
-    };
-    await updateUserList(userLists);
-    this.emit('list_create', position, lists, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_create', data: { position, listInfos: lists } });
-      markListsChanged();
+      userListCreate({ ...list, position })
     }
-  };
+    await updateUserList(userLists)
+    this.emit('list_create', position, lists, isRemote)
+    if (!isRemote) markListsChanged()
+  }
 
-  /**
-   * 批量删除列表及列表内歌曲
-   * @param ids 列表ids
-   * @param isRemote 是否属于远程操作
-   */
   async list_remove(ids: string[], isRemote: boolean = false) {
-    const changedIds = userListsRemove(ids);
-    await updateUserList(userLists);
-    await removeListMusics(ids);
-    this.emit('list_remove', ids, isRemote);
-    global.app_event.myListMusicUpdate(changedIds);
-    checkListExist(changedIds);
-    if (!isRemote) {
-      await logOperation({ action: 'list_remove', data: ids });
-      markListsChanged();
-    }
-  };
-  /**
-   * 批量更新列表信息
-   * @param lists 列表信息
-   * @param isRemote 是否属于远程操作
-   */
+    await loadUserListsForEdit()
+    const changedIds = userListsRemove(ids)
+    await updateUserList(userLists)
+    await removeListMusics(ids)
+    this.emit('list_remove', ids, isRemote)
+    global.app_event.myListMusicUpdate(changedIds)
+    checkListExist(changedIds)
+    if (!isRemote) markListsChanged()
+  }
   async list_update(lists: LX.List.UserListInfo[], isRemote: boolean = false) {
-    userListsUpdate(lists);
-    await updateUserList(userLists);
-    this.emit('list_update', lists, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_update', data: lists });
-      markListsChanged();
-    }
-  };
-  /**
-   * 批量更新列表位置
-   * @param position 列表位置
-   * @param ids 列表ids
-   * @param isRemote 是否属于远程操作
-   */
+    await loadUserListsForEdit()
+    userListsUpdate(lists)
+    await updateUserList(userLists)
+    this.emit('list_update', lists, isRemote)
+    if (!isRemote) markListsChanged()
+  }
   async list_update_position(position: number, ids: string[], isRemote: boolean = false) {
-    userListsUpdatePosition(position, ids);
-    await updateUserList(userLists);
-    this.emit('list_update_position', position, ids, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_update_position', data: { position, ids } });
-      markListsChanged();
-    }
-  };
-  /**
-   * 覆盖列表内歌曲
-   * @param listId 列表id
-   * @param musicInfos 音乐信息
-   * @param isRemote 是否属于远程操作
-   */
-  async list_music_overwrite( listId: string, musicInfos: LX.Music.MusicInfo[], isRemote: boolean = false ) {
-    const changedIds = await listMusicOverwrite(listId, musicInfos);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_overwrite', listId, musicInfos, isRemote);
-    if (!isRemote && listId !== LIST_IDS.TEMP) {
-      await logOperation({ action: 'list_music_overwrite', data: { listId, musicInfos } });
-      markListsChanged();
-    }
-  };
-  /**
-   * 批量添加歌曲到列表
-   * @param listId 列表id
-   * @param musicInfos 添加的歌曲信息
-   * @param addMusicLocationType 添加在到列表的位置
-   * @param isRemote 是否属于远程操作
-   */
-  async list_music_add( listId: string, musicInfos: LX.Music.MusicInfo[], addMusicLocationType: LX.AddMusicLocationType, isRemote: boolean = false ) {
-    const changedIds = await listMusicAdd(listId, musicInfos, addMusicLocationType);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_add', listId, musicInfos, addMusicLocationType, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_music_add', data: { id: listId, musicInfos, addMusicLocationType } });
-      markListsChanged();
-    }
-  };
-  /**
-   * 批量移动歌曲
-   * @param fromId 源列表id
-   * @param toId 目标列表id
-   * @param musicInfos 移动的歌曲信息
-   * @param addMusicLocationType 添加在到列表的位置
-   * @param isRemote 是否属于远程操作
-   */
-  async list_music_move( fromId: string, toId: string, musicInfos: LX.Music.MusicInfo[], addMusicLocationType: LX.AddMusicLocationType, isRemote: boolean = false ) {
-    const changedIds = await listMusicMove(fromId, toId, musicInfos, addMusicLocationType);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_move', fromId, toId, musicInfos, addMusicLocationType, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_music_move', data: { fromId, toId, musicInfos, addMusicLocationType } });
-      markListsChanged();
-    }
-  };
-  /**
-   * 批量移除歌曲
-   * @param listId
-   * @param listId 列表Id
-   * @param ids 要删除歌曲的id
-   * @param isRemote 是否属于远程操作
-   */
+    await loadUserListsForEdit()
+    userListsUpdatePosition(position, ids)
+    await updateUserList(userLists)
+    this.emit('list_update_position', position, ids, isRemote)
+    if (!isRemote) markListsChanged()
+  }
+  editListMusics(listId: string, edit: (current: LX.Music.MusicInfo[]) => LX.Music.MusicInfo[] | undefined) {
+    return queueListWrite(async () => {
+      if (listId !== LIST_IDS.DEFAULT && listId !== LIST_IDS.LOVE && listId !== LIST_IDS.TEMP &&
+          !userLists.some(list => list.id === listId)) throw new Error('Playlist no longer exists')
+      const next = edit(await getListMusicsForEdit(listId))
+      if (next) await ListEvent.prototype.list_music_overwrite.call(this, listId, next)
+    })
+  }
+
+  async list_music_overwrite(
+    listId: string,
+    musicInfos: LX.Music.MusicInfo[],
+    isRemote: boolean = false
+  ) {
+    const changedIds = await listMusicOverwrite(listId, musicInfos)
+    await checkUpdateList(changedIds)
+    this.emit('list_music_overwrite', listId, musicInfos, isRemote)
+    if (!isRemote && listId !== LIST_IDS.TEMP) markListsChanged()
+  }
+  async list_music_add(
+    listId: string,
+    musicInfos: LX.Music.MusicInfo[],
+    addMusicLocationType: LX.AddMusicLocationType,
+    isRemote: boolean = false
+  ) {
+    const changedIds = await listMusicAdd(listId, musicInfos, addMusicLocationType)
+    await checkUpdateList(changedIds)
+    this.emit('list_music_add', listId, musicInfos, addMusicLocationType, isRemote)
+    if (!isRemote) markListsChanged()
+  }
+  async list_music_move(
+    fromId: string,
+    toId: string,
+    musicInfos: LX.Music.MusicInfo[],
+    addMusicLocationType: LX.AddMusicLocationType,
+    isRemote: boolean = false
+  ) {
+    const changedIds = await listMusicMove(fromId, toId, musicInfos, addMusicLocationType)
+    await checkUpdateList(changedIds)
+    this.emit('list_music_move', fromId, toId, musicInfos, addMusicLocationType, isRemote)
+    if (!isRemote) markListsChanged()
+  }
   async list_music_remove(listId: string, ids: string[], isRemote: boolean = false) {
-    const changedIds = await listMusicRemove(listId, ids);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_remove', listId, ids, isRemote);
-    if (!isRemote && listId !== LIST_IDS.TEMP) {
-      await logOperation({ action: 'list_music_remove', data: { listId, ids } });
-      markListsChanged();
-    }
-  };
+    const changedIds = await listMusicRemove(listId, ids)
+    await checkUpdateList(changedIds)
+    this.emit('list_music_remove', listId, ids, isRemote)
+    if (!isRemote && listId !== LIST_IDS.TEMP) markListsChanged()
+  }
 
-  /**
-   * 批量更新歌曲信息
-   * @param musicInfos 歌曲&列表信息
-   * @param isRemote 是否属于远程操作
-   */
   async list_music_update(musicInfos: LX.List.ListActionMusicUpdate, isRemote: boolean = false) {
-    musicInfos = musicInfos.filter((item) => item.id !== LIST_IDS.TEMP);
-    if (!musicInfos.length) return;
-    const changedIds = await listMusicUpdateInfo(musicInfos);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_update', musicInfos, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_music_update', data: musicInfos });
-      markListsChanged();
-    }
-  };
-  /**
-   * 清空列表内的歌曲
-   * @param ids 列表Id
-   * @param isRemote 是否属于远程操作
-   */
+    if (!musicInfos.length) return
+    const changedIds = await listMusicUpdateInfo(musicInfos)
+    await checkUpdateList(changedIds)
+
+    this.emit('list_music_update', musicInfos, isRemote)
+    if (!isRemote && musicInfos.some(item => item.id !== LIST_IDS.TEMP)) markListsChanged()
+  }
   async list_music_clear(ids: string[], isRemote: boolean = false) {
-    const changedIds = await listMusicClear(ids);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_clear', ids, isRemote);
-    if (!isRemote) {
-      await logOperation({ action: 'list_music_clear', data: ids });
-      markListsChanged();
-    }
-  };
-  /**
-   * 批量更新歌曲位置
-   * @param listId 列表ID
-   * @param position 新位置
-   * @param ids 歌曲id
-   * @param isRemote 是否属于远程操作
-   */
-  async list_music_update_position( listId: string, position: number, ids: string[], isRemote: boolean = false ) {
-    const changedIds = await listMusicUpdatePosition(listId, position, ids);
-    await checkUpdateList(changedIds);
-    this.emit('list_music_update_position', listId, position, ids, isRemote);
-    if (!isRemote && listId !== LIST_IDS.TEMP) {
-      await logOperation({ action: 'list_music_update_position', data: { listId, position, ids } });
-      markListsChanged();
-    }
-  };
-};
+    const changedIds = await listMusicClear(ids)
+    await checkUpdateList(changedIds)
+    this.emit('list_music_clear', ids, isRemote)
+    if (!isRemote) markListsChanged()
+  }
+  async list_music_update_position(
+    listId: string,
+    position: number,
+    ids: string[],
+    isRemote: boolean = false
+  ) {
+    const changedIds = await listMusicUpdatePosition(listId, position, ids)
+    await checkUpdateList(changedIds)
+    this.emit('list_music_update_position', listId, position, ids, isRemote)
+    if (!isRemote && listId !== LIST_IDS.TEMP) markListsChanged()
+  }
+}
 
-type EventMethods = Omit<EventType, keyof Event>;
+type EventMethods = Omit<EventType, keyof Event>
 declare class EventType extends ListEvent {
-  on<K extends keyof EventMethods>(event: K, listener: EventMethods[K]): any;
-  off<K extends keyof EventMethods>(event: K, listener: EventMethods[K]): any;
-};
+  on<K extends keyof EventMethods>(event: K, listener: EventMethods[K]): any
+  off<K extends keyof EventMethods>(event: K, listener: EventMethods[K]): any
+}
 
-export type ListEventTypes = Omit<EventType, keyof Omit<Event, 'on' | 'off'>>;
+type ListEventTypes = Omit<EventType, keyof Omit<Event, 'on' | 'off'>>
 
 export const createListEventHub = (): ListEventTypes => {
-  return new ListEvent();
+  const hub = new ListEvent()
+  const methods = [
+    'list_data_overwrite', 'list_create', 'list_remove', 'list_update', 'list_update_position',
+    'list_music_overwrite', 'list_music_add', 'list_music_move', 'list_music_remove', 'list_music_update',
+    'list_music_clear', 'list_music_update_position',
+  ] as const
+  for (const method of methods) {
+    const write = hub[method].bind(hub) as (...args: never[]) => Promise<void>
+    Object.defineProperty(hub, method, {
+      value: (...args: never[]) => queueListWrite(() => write(...args)),
+    })
+  }
+  return hub
 }

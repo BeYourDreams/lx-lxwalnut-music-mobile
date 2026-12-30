@@ -1,22 +1,37 @@
 import { useState, useRef, useEffect } from 'react'
-import { View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import Input, { type InputType } from '@/components/common/Input'
+import Text from '@/components/common/Text'
+import { useAk } from '@/screens/Home/Views/Setting/prts/useAk'
+import { useSheetPalette } from '@/components/common/menu/sheetKit'
 import { confirmDialog, createStyle, toast } from '@/utils/tools'
 import { useI18n } from '@/lang'
 import { createUserList } from '@/core/list'
+import { createPlatformPlaylist, playlistPlatformName } from '@/core/platformPlaylists'
+import { capturePlaylistAccount, isCurrentPlaylistAccount } from '@/core/platformPlaylistSession'
 import listState from '@/store/list/state'
-import wyApi from '@/utils/musicSdk/wy/user'
-import { addWySubscribedPlaylist } from '@/store/user/action'
-import { useWyUid } from '@/store/user/hook'
 
-export default ({ isEdit, onHide, playlistType }: { isEdit: boolean; onHide: () => void, playlistType: 'local' | 'online' }) => {
+export default ({
+  isEdit,
+  onHide,
+  playlistType,
+  inline = false,
+}: {
+  isEdit: boolean
+  onHide: () => void
+  playlistType: 'local' | 'wy' | 'tx' | 'kg'
+  inline?: boolean
+}) => {
+  const { ak, s } = useAk()
+  const { palette } = useSheetPalette()
   const [text, setText] = useState('')
   const inputRef = useRef<InputType>(null)
   const t = useI18n()
-  const uid = useWyUid()
+  const submitting = useRef(false)
 
   useEffect(() => {
     if (isEdit) {
+      submitting.current = false
       setText('')
       requestAnimationFrame(() => {
         inputRef.current?.focus()
@@ -25,40 +40,110 @@ export default ({ isEdit, onHide, playlistType }: { isEdit: boolean; onHide: () 
   }, [isEdit])
 
   const handleSubmitEditing = async () => {
+    if (submitting.current) return
+    submitting.current = true
     onHide()
     const name = text.trim()
     if (!name.length) return
 
-    if (playlistType === 'online') {
-      if (!uid) {
-        toast('请先登录网易云音乐')
+    if (playlistType !== 'local') {
+      const account = capturePlaylistAccount(playlistType)
+      if (!account.cookie) {
+        toast(t('platform_login_first'))
         return
       }
-      wyApi.createPlaylist(name).then((playlist: LX.List.SubscribedPlaylistInfo) => {
-        toast('创建成功')
-        addWySubscribedPlaylist({
-          id: playlist.id,
-          userId: Number(playlist.userId),
-          name: playlist.name,
-          coverImgUrl: playlist.coverImgUrl,
-          trackCount: playlist.trackCount,
+      try {
+        const created = await createPlatformPlaylist(account, name, () => {
+          toast(t('list_update_error', { name: t(playlistPlatformName[playlistType]) }))
         })
-      }).catch((err: any) => {
-        toast(`创建失败: ${err.message}`)
-      })
+        if (created) toast(t('playlist_created'))
+      } catch (err: unknown) {
+        if (isCurrentPlaylistAccount(account))
+          toast(t('op_failed_colon', { message: err instanceof Error ? err.message : String(err) }))
+      }
     } else {
       if (
-        (listState.userList.some((l) => l.name == name) &&
-          !(await confirmDialog({
-            message: global.i18n.t('list_duplicate_tip'),
-          })))
-      ) return
+        listState.userList.some((l) => l.name == name) &&
+        !(await confirmDialog({
+          message: global.i18n.t('list_duplicate_tip'),
+        }))
+      )
+        return
       void createUserList(listState.userList.length, [
-        { id: `userlist_${Date.now()}`, name, locationUpdateTime: null },
+        { id: `userlist_${Date.now()}`, name, locationUpdateTime: null, origin: 'created' },
       ])
     }
   }
-  return isEdit ? (
+  if (!isEdit) return null
+  if (inline) {
+    return (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          height: s(56),
+          paddingLeft: s(16),
+          paddingRight: s(10),
+          borderRadius: s(14),
+          backgroundColor: palette.card,
+          gap: s(8),
+        }}
+      >
+        <Input
+          placeholder={t('list_create_input_placeholder')}
+          value={text}
+          onChangeText={setText}
+          ref={inputRef}
+          onSubmitEditing={handleSubmitEditing}
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            height: s(32),
+            fontSize: s(14),
+            color: palette.fg,
+          }}
+        />
+        <Pressable
+          onPress={handleSubmitEditing}
+          accessibilityRole="button"
+          accessibilityLabel="OK"
+          style={{
+            height: s(32),
+            paddingHorizontal: s(14),
+            borderRadius: s(16),
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: palette.accent,
+          }}
+        >
+          <Text size={13} style={{ fontWeight: '700', color: palette.accentFg }}>
+            确定
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            setText('')
+            onHide()
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="CANCEL"
+          style={{
+            height: s(32),
+            paddingHorizontal: s(12),
+            borderRadius: s(16),
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: palette.chip,
+          }}
+        >
+          <Text size={13} style={{ color: palette.fg2 }}>
+            取消
+          </Text>
+        </Pressable>
+      </View>
+    )
+  }
+  return (
     <View style={styles.imputContainer}>
       <Input
         placeholder={t('list_create_input_placeholder')}
@@ -70,7 +155,7 @@ export default ({ isEdit, onHide, playlistType }: { isEdit: boolean; onHide: () 
         style={styles.input}
       />
     </View>
-  ) : null
+  )
 }
 
 const styles = createStyle({
@@ -81,7 +166,6 @@ const styles = createStyle({
     width: '100%',
     height: '100%',
     paddingBottom: 10,
-    // backgroundColor: 'rgba(0,0,0,0.2)',
   },
   input: {
     flex: 1,

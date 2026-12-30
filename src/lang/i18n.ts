@@ -37,9 +37,24 @@ const hookTools = {
   },
 }
 
+const getLocale = (): Langs => i18n?.locale ?? locale
+
+const useLocale = (): Langs => {
+  const [current, updateLocale] = useState<Langs>(getLocale)
+  useEffect(() => {
+    const hook: Hook = (locale) => {
+      updateLocale(locale)
+    }
+    hookTools.add(hook)
+    return () => {
+      hookTools.remove(hook)
+    }
+  }, [])
+  return current
+}
+
 const useI18n = () => {
-  const [locale, updateLocale] = useState(i18n?.locale ?? 'en_us')
-  // console.log('hook run')
+  const [locale, updateLocale] = useState(i18n?.locale ?? 'zh_cn')
   useEffect(() => {
     const hook: Hook = (locale) => {
       updateLocale(locale)
@@ -70,10 +85,10 @@ const createI18n = (_locale: Langs = locale): I18n => {
     fallbackLocale: 'zh_cn',
     availableLocales: Object.keys(messages) as Langs[],
     messages,
-    message: messages[locale],
+    message: messages[locale] ?? messages['zh_cn'],
     setLanguage(_locale: Langs) {
       this.locale = _locale
-      this.message = messages[_locale]
+      this.message = messages[_locale] ?? messages[this.fallbackLocale]
       hookTools.update(_locale)
     },
     fillMessage(message: string, vals: TranslateValues): string {
@@ -83,7 +98,7 @@ const createI18n = (_locale: Langs = locale): I18n => {
       return message
     },
     getMessage(key: keyof Message, val?: TranslateValues): string {
-      let targetMessage = this.message[key] ?? this.messages[this.fallbackLocale][key] ?? ''
+      let targetMessage = this.message?.[key] ?? this.messages[this.fallbackLocale]?.[key] ?? ''
       return val ? this.fillMessage(targetMessage, val) : targetMessage
     },
     t(key: keyof Message, val?: TranslateValues): string {
@@ -92,4 +107,4 @@ const createI18n = (_locale: Langs = locale): I18n => {
   })
 }
 
-export { setLanguage, useI18n, createI18n }
+export { setLanguage, useI18n, useLocale, getLocale, createI18n }

@@ -1,42 +1,30 @@
-// import musicSdk from '@/utils/musicSdk'
-// import commonActions from '@/store/common/action'
 import playerState from '@/store/player/state'
 import { prefetch } from '@/components/common/ImageBackground'
 import { setBgPic } from '@/core/common'
-import wyUserApi from '@/utils/musicSdk/wy/user';
-import { setWyFollowedArtists, setWyLikedSongs, setWySubscribedAlbums } from '@/store/user/action';
-import { toast } from '@/utils/tools';
-import type { FollowedArtistInfo, SubscribedAlbumInfo } from '@/store/user/state';
+import { setImmersiveFullscreen, setSystemBarsVisibility } from '@/utils/nativeModules/utils'
+import { initPlatformUserData } from '@/core/platformPlaylists'
+import listState from '@/store/list/state'
+import {
+  applyPlaylistTrackChanges,
+  isSameWrittenPlaylist,
+  recordPlaylistTrackChanges,
+  type PlaylistTrackChanges,
+} from '@/core/playlistTrackChanges'
+import { capturePlaylistAccount, isCurrentPlaylistAccount } from '@/core/platformPlaylistSession'
+import { log } from '@/utils/log'
+import musicRecognition from '@/utils/nativeModules/musicRecognition'
 
-// const handleUpdateSourceNmaes = () => {
-//   const prefix = settingState.setting['common.sourceNameType'] == 'real' ? 'source_' : 'source_alias_'
-//   const sourceNames: Record<LX.OnlineSource | 'all', string> = {
-//     kw: 'kw',
-//     tx: 'tx',
-//     kg: 'kg',
-//     mg: 'mg',
-//     wy: 'wy',
-//
-//     all: global.i18n.t(prefix + 'all' as any),
-//   }
-//   for (const { id } of musicSdk.sources) {
-//
-//     sourceNames[id as LX.OnlineSource] = global.i18n.t(prefix + id as any)
-//   }
-//   commonActions.setSourceNames(sourceNames)
-// }
 const formatUri = <T extends string | null>(url: T) => {
   return typeof url == 'string' && url.startsWith('/') ? `file://${url}` : url
 }
 
 export default async (setting: LX.AppSetting) => {
-  // const handleConfigUpdated = (keys: Array<keyof LX.AppSetting>, setting: Partial<LX.AppSetting>) => {
-  //   // if (keys.includes('common.sourceNameType')) handleUpdateSourceNmaes()
-  //   handleConfigUpdate(keys, setting)
-  // }
-
   let pic = playerState.musicInfo.pic
-  let isDynamicBg = setting['theme.dynamicBg']
+  const readFlag = (s: Partial<LX.AppSetting>, key: string) =>
+    (s as unknown as Record<string, unknown>)[key] === true
+  let globalDynamicBg = readFlag(setting, 'theme.dynamicBg')
+  let pageDynamicBg = readFlag(setting, 'playDetail.bgDynamic')
+  let isDynamicBg = globalDynamicBg || pageDynamicBg
   const handleUpdatePic = (pic: string) => {
     if (!pic) return
     const picUrl = formatUri(pic)
@@ -47,55 +35,96 @@ export default async (setting: LX.AppSetting) => {
   }
   const handlePicUpdate = () => {
     if (playerState.musicInfo.pic && playerState.musicInfo.pic != playerState.loadErrorPicUrl) {
-      // if (playerState.musicInfo.pic != playerState.loadErrorPicUrl) {
       pic = playerState.musicInfo.pic
       if (!isDynamicBg) return
       handleUpdatePic(pic)
-      // .catch(() => {
-      //   if (pic != playerState.musicInfo.pic) return
-      //   setBgPic(null)
-      // })
     }
-    // } else {
-    //   if (!isDynamicBg) return
-    //   setPic(null)
-    // }
   }
   const handleConfigUpdate = (
     keys: Array<keyof LX.AppSetting>,
     setting: Partial<LX.AppSetting>
   ) => {
-    if (!keys.includes('theme.dynamicBg')) return
-    isDynamicBg = setting['theme.dynamicBg']!
+    const touchedGlobal = keys.includes('theme.dynamicBg')
+    const touchedPage = keys.includes('playDetail.bgDynamic' as keyof LX.AppSetting)
+    if (!touchedGlobal && !touchedPage) return
+    if (touchedGlobal) globalDynamicBg = setting['theme.dynamicBg'] === true
+    if (touchedPage) pageDynamicBg = readFlag(setting, 'playDetail.bgDynamic')
+    const next = globalDynamicBg || pageDynamicBg
+    if (next === isDynamicBg) return
+    isDynamicBg = next
     if (isDynamicBg) {
       if (pic) handleUpdatePic(pic)
     } else setBgPic(null)
   }
 
-  const handleWyCookieUpdate = (keys: Array<keyof LX.AppSetting>, setting: Partial<LX.AppSetting>) => {
-    if (!keys.includes('common.wy_cookie')) return;
-    const cookie = setting['common.wy_cookie'];
-    if (cookie) {
-      console.log('正在刷新网易云数据...');
-      wyUserApi.getUid(cookie)
-        .then((uid: string | number) => Promise.all([
-          wyUserApi.getLikedSongList(uid, cookie),
-          wyUserApi.getAllSublist(cookie),
-          wyUserApi.getAllSubAlbumList(cookie),
-        ]))
-        .then(([likedIds, followedArtists, subscribedAlbums]: [(string | number)[], FollowedArtistInfo[], SubscribedAlbumInfo[]]) => {
-          setWyLikedSongs(likedIds);
-          setWyFollowedArtists(followedArtists);
-          setWySubscribedAlbums(subscribedAlbums);
-        })
-        .catch((err: any) => {
-          toast(`网易云数据获取失败: ${err.message}`);
-        });
-    } else {
+  let hideNavigationBar = setting['common.hideNavigationBar'] === true
+  let hideStatusBar = setting['common.hideStatusBar'] === true
+  setImmersiveFullscreen(setting['common.immersiveFullscreen'] !== false)
+  const applySystemBars = () => setSystemBarsVisibility(hideNavigationBar, hideStatusBar)
+  const handleSystemBarsUpdate = (
+    keys: Array<keyof LX.AppSetting>,
+    settings: Partial<LX.AppSetting>
+  ) => {
+    if (keys.includes('common.hideNavigationBar')) {
+      hideNavigationBar = settings['common.hideNavigationBar'] === true
     }
-  };
+    if (keys.includes('common.hideStatusBar')) {
+      hideStatusBar = settings['common.hideStatusBar'] === true
+    }
+    if (keys.includes('common.immersiveFullscreen')) {
+      setImmersiveFullscreen(settings['common.immersiveFullscreen'] !== false)
+    }
+    if (keys.includes('common.hideNavigationBar') || keys.includes('common.hideStatusBar'))
+      applySystemBars()
+  }
+
   handlePicUpdate()
   global.state_event.on('playerMusicInfoChanged', handlePicUpdate)
   global.state_event.on('configUpdated', handleConfigUpdate)
-  global.state_event.on('configUpdated', handleWyCookieUpdate);
+  initPlatformUserData()
+  global.state_event.on('configUpdated', handleSystemBarsUpdate)
+  global.state_event.on(
+    'configUpdated',
+    (keys: Array<keyof LX.AppSetting>, settings: Partial<LX.AppSetting>) => {
+      if (keys.includes('common.kg_cookie'))
+        void musicRecognition
+          .setRecognitionCookie('kg', settings['common.kg_cookie'] || '')
+          .catch(() => {})
+    }
+  )
+
+  const pendingLocalLists = new Map<string, Promise<void>>()
+  const handlePlaylistUpdated = (changes: PlaylistTrackChanges) => {
+    const { source, listId } = changes
+    const account = capturePlaylistAccount(source)
+    const delta = recordPlaylistTrackChanges(changes)
+    if (!delta.size) return
+    for (const target of listState.userList) {
+      if (
+        target.source !== source ||
+        !isSameWrittenPlaylist(source, target.sourceListId || '', listId)
+      )
+        continue
+      const task = (pendingLocalLists.get(target.id) ?? Promise.resolve())
+        .then(async () => {
+          if (!isCurrentPlaylistAccount(account)) return
+          await global.list_event.editListMusics(target.id, current => {
+            if (!isCurrentPlaylistAccount(account)) return
+            const next = applyPlaylistTrackChanges<LX.Music.MusicInfo>(current, source, delta)
+            if (next !== current) return next
+          })
+        })
+        .catch((error: unknown) => {
+          if (isCurrentPlaylistAccount(account))
+            log.error(
+              `APP playlist_local_update_failed id=${target.id} source=${source} reason=${String(error)}`
+            )
+        })
+        .finally(() => {
+          if (pendingLocalLists.get(target.id) === task) pendingLocalLists.delete(target.id)
+        })
+      pendingLocalLists.set(target.id, task)
+    }
+  }
+  global.app_event.on('playlist_updated', handlePlaylistUpdated)
 }

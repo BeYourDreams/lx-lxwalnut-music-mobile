@@ -1,36 +1,25 @@
 import { memo } from 'react'
-import { View } from 'react-native'
+import { updateSetting } from '@/core/common'
+import { setDesktopLyricSingleLine } from '@/core/desktopLyric'
 import { useSettingValue } from '@/store/setting/hook'
 import { useI18n } from '@/lang'
-import { createStyle } from '@/utils/tools'
+import SwitchRow from './SwitchRow'
 
-import CheckBoxItem from '../../components/CheckBoxItem'
-import { setDesktopLyricSingleLine } from '@/core/desktopLyric'
-import { updateSetting } from '@/core/common'
-
-export default memo(() => {
+export default memo(({ last = false }: { last?: boolean }) => {
   const t = useI18n()
-  const isSingleLine = useSettingValue('desktopLyric.isSingleLine')
-  const update = (isSingleLine: boolean) => {
-    void setDesktopLyricSingleLine(isSingleLine).then(() => {
-      updateSetting({ 'desktopLyric.isSingleLine': isSingleLine })
-    })
-  }
+  const value = useSettingValue('desktopLyric.isSingleLine')
 
   return (
-    <View style={styles.content}>
-      <CheckBoxItem
-        check={isSingleLine}
-        onChange={update}
-        label={t('setting_lyric_desktop_single_line')}
-      />
-    </View>
+    <SwitchRow
+      label={t('setting_lyric_desktop_single_line')}
+      labelEn="Single Line"
+      value={value}
+      last={last}
+      onChange={(next) => {
+        void setDesktopLyricSingleLine(next).then(() => {
+          updateSetting({ 'desktopLyric.isSingleLine': next })
+        })
+      }}
+    />
   )
-})
-
-const styles = createStyle({
-  content: {
-    marginTop: 5,
-    marginBottom: 15,
-  },
 })

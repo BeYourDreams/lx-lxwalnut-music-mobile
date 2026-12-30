@@ -43,11 +43,11 @@ public class LyricView extends Activity implements View.OnTouchListener {
 
   // private int winWidth = 0;
 
-  private float lastX; //上一次位置的X.Y坐标
+  private float lastX;
   private float lastY;
-  private float nowX;  //当前移动位置的X.Y坐标
+  private float nowX;
   private float nowY;
-  private float tranX; //悬浮窗移动位置的相对值
+  private float tranX;
   private float tranY;
   private float prevViewPercentageX = 0;
   private float prevViewPercentageY = 0;
@@ -63,7 +63,8 @@ public class LyricView extends Activity implements View.OnTouchListener {
   private String unplayColor = "rgba(255, 255, 255, 1)";
   private String playedColor = "rgba(7, 197, 86, 1)";
   private String shadowColor = "rgba(0, 0, 0, 0.15)";
-  // private String lastText = "LX-N Music ^-^";
+  private static final int DEFAULT_TEXT_COLOR = 0xFF07C556;
+  // private String lastText = "LX-X Music ^-^";
   private String textX = "LEFT";
   private String textY = "TOP";
   private float alpha = 1f;
@@ -73,7 +74,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
 
   private int maxLineNum = 5;
   // private float lineHeight = 1;
-  private String currentLyric = "LX-N Music ^-^";
+  private String currentLyric = "LX-X Music ^-^";
   private ArrayList<String> currentExtendedLyrics = new ArrayList<>();
 
   private int mLastRotation;
@@ -189,6 +190,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
    * @return has updated
    */
   private boolean updateWH() {
+    if (windowManager == null) return false;
     Display display = windowManager.getDefaultDisplay();
     Point size = new Point();
     display.getRealSize(size);
@@ -259,13 +261,11 @@ public class LyricView extends Activity implements View.OnTouchListener {
 //        startActivity(intent);
 //        return;
 //      } else {
-//        //Android6.0以上
 //        if (mFloatView!=null && mFloatView.isShow()==false) {
 //          mFloatView.show();
 //        }
 //      }
 //    } else {
-//      //Android6.0以下，不用动态声明权限
 //      if (mFloatView!=null && mFloatView.isShow()==false) {
 //        mFloatView.show();
 //      }
@@ -287,6 +287,15 @@ public class LyricView extends Activity implements View.OnTouchListener {
     textSize = (float) options.getDouble("textSize", textSize);
     widthPercentage = (float) options.getDouble("width", 100) / 100f;
     maxLineNum = (int) options.getDouble("maxLineNum", maxLineNum);
+    Log.d("Lyric", "showLyricView: playedColor=" + playedColor
+      + " shadowColor=" + shadowColor
+      + " alpha=" + alpha
+      + " textSize=" + textSize
+      + " singleLine=" + isSingleLine
+      + " width=" + widthPercentage
+      + " maxLineNum=" + maxLineNum
+      + " x=" + prevViewPercentageX
+      + " y=" + prevViewPercentageY);
     handleShowLyric();
     listenOrientationEvent();
   }
@@ -300,7 +309,18 @@ public class LyricView extends Activity implements View.OnTouchListener {
     listenOrientationEvent();
   }
   public static int parseColor(String input) {
-    if (input.startsWith("#")) return Color.parseColor(input);
+    if (input == null) {
+      Log.w("Lyric", "parseColor: null color, use black");
+      return Color.BLACK;
+    }
+    if (input.startsWith("#")) {
+      try {
+        return Color.parseColor(input);
+      } catch (IllegalArgumentException err) {
+        Log.w("Lyric", "parseColor: invalid hex color " + input + ", use black");
+        return Color.BLACK;
+      }
+    }
     Pattern c = Pattern.compile("rgba? *\\( *(\\d+), *(\\d+), *(\\d+)(?:, *([\\d.]+))? *\\)");
     Matcher m = c.matcher(input);
     if (m.matches()) {
@@ -311,7 +331,16 @@ public class LyricView extends Activity implements View.OnTouchListener {
       if (m.group(4) != null) a = Float.parseFloat(m.group(4));
       return Color.argb((int) (a * 255), red, green, blue);
     }
-    return Color.parseColor("#000000");
+    Log.w("Lyric", "parseColor: unrecognized color " + input + ", use black");
+    return Color.BLACK;
+  }
+
+  // A transparent text color draws only the shadow layer, which reads as a missing lyric.
+  private static int parseTextColor(String input) {
+    int color = parseColor(input);
+    if (Color.alpha(color) >= 26) return color;
+    Log.w("Lyric", "parseTextColor: text color is near transparent (" + input + "), use default");
+    return DEFAULT_TEXT_COLOR;
   }
 
   private void createTextView() {
@@ -319,13 +348,12 @@ public class LyricView extends Activity implements View.OnTouchListener {
     textView.setText("");
     textView.setText(currentLyric);
 
-    textView.setTextColor(parseColor(playedColor));
+    textView.setTextColor(parseTextColor(playedColor));
     textView.setShadowColor(parseColor(shadowColor));
     textView.setAlpha(alpha);
     textView.setTextSize(textSize);
     // Log.d("Lyric", "alpha: " + alpha + " text size: " + textSize);
 
-    //监听 OnTouch 事件 为了实现"移动歌词"功能
     textView.setOnTouchListener(this);
 
     int textPositionX;
@@ -363,7 +391,6 @@ public class LyricView extends Activity implements View.OnTouchListener {
   private void handleShowLyric() {
     if (windowManager == null) {
       windowManager = (WindowManager) reactContext.getSystemService(Context.WINDOW_SERVICE);
-      //设置TextView的属性
       layoutParams = new WindowManager.LayoutParams();
 
       DisplayMetrics outMetrics = new DisplayMetrics();
@@ -371,14 +398,10 @@ public class LyricView extends Activity implements View.OnTouchListener {
       // winWidth = (int)(outMetrics.widthPixels * 0.92);
     }
 
-    // 注意，悬浮窗只有一个，而当打开应用的时候才会产生悬浮窗，所以要判断悬浮窗是否已经存在，
     if (textView != null) {
       windowManager.removeView(textView);
     }
 
-    // 使用Application context
-    // 创建UI控件，避免Activity销毁导致上下文出现问题,因为现在的悬浮窗是系统级别的，不依赖与Activity存在
-    //创建自定义的TextView
     createTextView();
 
     // layoutParams.type = WindowManager.LayoutParams.TYPE_SYSTEM_ALERT | WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
@@ -394,7 +417,6 @@ public class LyricView extends Activity implements View.OnTouchListener {
     if (isLock) {
       textView.setBackgroundColor(Color.TRANSPARENT);
 
-      // 修复 Android 12 的穿透点击问题
       if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) {
         layoutParams.alpha = 0.8f;
       }
@@ -406,15 +428,10 @@ public class LyricView extends Activity implements View.OnTouchListener {
       }
     }
 
-    // TYPE_SYSTEM_ALERT  系统提示,它总是出现在应用程序窗口之上
-    // TYPE_SYSTEM_OVERLAY   系统顶层窗口。显示在其他一切内容之上。此窗口不能获得输入焦点，否则影响锁屏
-    // FLAG_NOT_FOCUSABLE 悬浮窗口较小时，后面的应用图标由不可长按变为可长按,不设置这个flag的话，home页的划屏会有问题
-    // FLAG_NOT_TOUCH_MODAL不阻塞事件传递到后面的窗口
-    layoutParams.gravity = Gravity.TOP | Gravity.START;  //显示在屏幕上中部
+    layoutParams.gravity = Gravity.TOP | Gravity.START;
 
     updateWH();
 
-    //悬浮窗的宽高
     // layoutParams.width = WindowManager.LayoutParams.WRAP_CONTENT;
     // layoutParams.height = WindowManager.LayoutParams.WRAP_CONTENT;
     // layoutParams.width= DisplayUtil.dp2px(mContext,55);
@@ -423,21 +440,18 @@ public class LyricView extends Activity implements View.OnTouchListener {
     textView.setWidth(layoutParams.width);
     setLayoutParamsHeight();
 
-    //显示位置与指定位置的相对位置差
     layoutParams.x = (int)(maxWidth * prevViewPercentageX);
     layoutParams.y = (int)(maxHeight * prevViewPercentageY);
 
     fixViewPosition();
 
-    //设置透明
     layoutParams.format = PixelFormat.TRANSPARENT;
 
-    //添加到window中
     windowManager.addView(textView, layoutParams);
   }
 
   public void setLyric(String text, ArrayList<String> extendedLyrics) {
-    if (text.equals("") && text.equals(currentLyric) && extendedLyrics.size() == 0) return;
+    if (text.equals(currentLyric) && extendedLyrics.equals(currentExtendedLyrics)) return;
     currentLyric = text;
     currentExtendedLyrics = extendedLyrics;
     if (textView == null) return;
@@ -467,6 +481,8 @@ public class LyricView extends Activity implements View.OnTouchListener {
     if (layoutParams.y != y) layoutParams.y = y;
 
     windowManager.updateViewLayout(textView, layoutParams);
+
+    setLyric(currentLyric, currentExtendedLyrics);
   }
 
   public void setWidth(int width) {
@@ -491,7 +507,6 @@ public class LyricView extends Activity implements View.OnTouchListener {
 
     switch (event.getAction()){
       case MotionEvent.ACTION_DOWN:
-        // 获取按下时的X，Y坐标
         lastX = event.getRawX();
         lastY = event.getRawY();
         isMoved = false;
@@ -499,13 +514,11 @@ public class LyricView extends Activity implements View.OnTouchListener {
         preY = lastY;
         break;
       case MotionEvent.ACTION_MOVE:
-        // 获取移动时的X，Y坐标
         nowX = event.getRawX();
         nowY = event.getRawY();
         if (preY == 0){
           preY = nowY;
         }
-        // 计算XY坐标偏移量
         tranX = nowX - lastX;
         tranY = nowY - lastY;
 
@@ -516,13 +529,10 @@ public class LyricView extends Activity implements View.OnTouchListener {
         if (y < 0) y = 0;
         else if (y > maxY) y = maxY;
 
-        // 移动悬浮窗
         layoutParams.x = x;
         layoutParams.y = y;
         isMoved = true;
-        //更新悬浮窗位置
         windowManager.updateViewLayout(textView, layoutParams);
-        //记录当前坐标作为下一次计算的上一次移动的位置坐标
         lastX = nowX;
         lastY = nowY;
         break;
@@ -542,7 +552,6 @@ public class LyricView extends Activity implements View.OnTouchListener {
         //   }
         //   isVibrated =false;
         // }
-        //根据移动的位置来判断
         // dy = 0;
         tranY = 0;
         float percentageX = (float)layoutParams.x / (float) maxWidth * 100f;
@@ -594,7 +603,7 @@ public class LyricView extends Activity implements View.OnTouchListener {
     this.playedColor = playedColor;
     this.shadowColor = shadowColor;
     if (textView == null) return;
-    textView.setTextColor(parseColor(playedColor));
+    textView.setTextColor(parseTextColor(playedColor));
     textView.setShadowColor(parseColor(shadowColor));
     // windowManager.updateViewLayout(textView, layoutParams);
   }

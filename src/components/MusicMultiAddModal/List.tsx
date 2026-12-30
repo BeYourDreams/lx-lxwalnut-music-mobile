@@ -1,106 +1,99 @@
+import { useOnDemandPlatformPlaylists } from '@/store/user/hook'
 import { useMemo, useState } from 'react'
-import { ScrollView, TouchableOpacity, View } from 'react-native'
-import Text from '@/components/common/Text'
+import { ScrollView, StyleSheet, View } from 'react-native'
+
 import { useMyList } from '@/store/list/hook'
-import ListItem, { styles as listStyles } from './ListItem'
+import { MultiAddListRow, NewListRow } from '../MusicAddModal/AddListRow'
 import CreateUserList from '../MusicAddModal/CreateUserList'
-import { useWindowSize } from '@/utils/hooks'
-import { useTheme } from '@/store/theme/hook'
-import { useI18n } from '@/lang'
-import { createStyle } from '@/utils/tools'
-import { scaleSizeW } from '@/utils/pixelRatio'
-import { useWySubscribedPlaylists, useWyUid } from '@/store/user/hook'
-
-const styles = createStyle({
-  list: {
-    paddingLeft: 15,
-    paddingRight: 2,
-    paddingBottom: 5,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-})
-
-const MIN_WIDTH = scaleSizeW(140)
-const PADDING = styles.list.paddingLeft + styles.list.paddingRight
-
-const EditListItem = ({ itemWidth, playlistType }: { itemWidth: number, playlistType: 'local' | 'online' }) => {
-  const [isEdit, setEdit] = useState(false)
-  const theme = useTheme()
-  const t = useI18n()
-
-  return (
-    <View style={{ ...listStyles.listItem, width: itemWidth }}>
-      <TouchableOpacity
-        style={{
-          ...listStyles.button,
-          borderColor: theme['c-primary-light-200-alpha-700'],
-          borderStyle: 'dashed',
-        }}
-        onPress={() => {
-          setEdit(true)
-        }}
-      >
-        <Text
-          style={{ opacity: isEdit ? 0 : 1 }}
-          numberOfLines={1}
-          size={14}
-          color={theme['c-button-font']}
-        >
-          {t('list_create')}
-        </Text>
-      </TouchableOpacity>
-      {isEdit ? (
-        <CreateUserList
-          isEdit={isEdit}
-          onHide={() => {
-            setEdit(false)
-          }}
-          playlistType={playlistType}
-        />
-      ) : null}
-    </View>
-  )
-}
+import { ListHead } from '../MusicAddModal/List'
+import { useAk } from '@/screens/Home/Views/Setting/prts/useAk'
+import {
+  useWySubscribedPlaylists,
+  useWyUid,
+  useTxSubscribedPlaylists,
+  useKgSubscribedPlaylists,
+} from '@/store/user/hook'
 
 export default ({
-                  listId,
-                  onPress,
-                  playlistType,
-                }: {
+  listId,
+  onPress,
+  playlistType,
+  selectedId,
+}: {
   listId: string
-  onPress: (listInfo: LX.List.MyListInfo | LX.List.SubscribedPlaylistInfo) => void
-  playlistType: 'local' | 'online'
+  onPress: (listInfo: LX.List.MyListInfo) => void
+  playlistType: 'local' | 'wy' | 'tx' | 'kg'
+  selectedId?: string
 }) => {
-  const windowSize = useWindowSize()
+  const { ak, s } = useAk()
   const localLists = useMyList()
   const onlinePlaylists = useWySubscribedPlaylists()
+  const txPlaylists = useTxSubscribedPlaylists()
+  const kgPlaylists = useKgSubscribedPlaylists()
   const uid = useWyUid()
+  const [creating, setCreating] = useState(false)
+  useOnDemandPlatformPlaylists(playlistType, { createdOnly: true })
 
   const allList = useMemo(() => {
     let sourceList
-    if (playlistType === 'online') {
-      sourceList = onlinePlaylists.filter(p => String(p.userId) === String(uid))
+    if (playlistType === 'wy') {
+      sourceList = onlinePlaylists.filter((p) => String(p.userId) === String(uid))
+    } else if (playlistType === 'tx') {
+      sourceList = txPlaylists.filter((p) => !p.isCollected)
+    } else if (playlistType === 'kg') {
+      sourceList = kgPlaylists
+        .filter((p) => !p.isCollected)
+        .map((p) => ({ ...p, id: `kg__${p.listid}` }))
     } else {
       sourceList = localLists
     }
     return sourceList.filter((l) => l.id != listId)
-  }, [playlistType, localLists, onlinePlaylists, uid, listId])
-
-  const itemWidth = useMemo(() => {
-    let w = Math.floor(windowSize.width * 0.9 - PADDING)
-    let n = Math.floor(w / MIN_WIDTH)
-    if (n > 10) n = 10
-    return Math.floor((w - 1) / n)
-  }, [windowSize])
+  }, [playlistType, localLists, onlinePlaylists, uid, listId, txPlaylists, kgPlaylists])
 
   return (
-    <ScrollView style={{ flexGrow: 0 }}>
-      <View style={{ ...styles.list }} onStartShouldSetResponder={() => true}>
-        {allList.map((info) => (
-          <ListItem key={info.id} listInfo={info} onPress={onPress} width={itemWidth} />
-        ))}
-        <EditListItem itemWidth={itemWidth} playlistType={playlistType} />
+    <ScrollView
+      style={{ flexGrow: 0, flexShrink: 1, maxHeight: 360 }}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={{ paddingHorizontal: s(12) }} onStartShouldSetResponder={() => true}>
+        <ListHead count={allList.length} />
+        {creating ? (
+          <CreateUserList
+            inline
+            isEdit
+            playlistType={playlistType}
+            onHide={() => {
+              setCreating(false)
+            }}
+          />
+        ) : (
+          <NewListRow
+            onPress={() => {
+              setCreating(true)
+            }}
+          />
+        )}
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: ak.border,
+            marginBottom: s(4),
+          }}
+        >
+          {allList.map((info, index) => (
+            <MultiAddListRow
+              key={info.id}
+              info={info as LX.List.MyListInfo}
+              index={index}
+              selected={selectedId != null && String(info.id) === selectedId}
+              onPress={onPress}
+            />
+          ))}
+          {allList.length % 2 === 1 ? <View style={{ width: '50%' }} /> : null}
+        </View>
       </View>
     </ScrollView>
   )

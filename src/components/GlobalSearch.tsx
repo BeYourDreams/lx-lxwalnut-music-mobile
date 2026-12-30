@@ -1,59 +1,92 @@
-import { memo, useEffect, useRef, useState } from 'react'
-import { View, TouchableOpacity } from 'react-native'
+import { memo, useRef, useState } from 'react'
+import { StyleSheet, View, TouchableOpacity } from 'react-native'
 import Input, { type InputType } from '@/components/common/Input'
 import { Icon } from '@/components/common/Icon'
+import Text from '@/components/common/Text'
 import { createStyle } from '@/utils/tools'
-import { useTheme } from '@/store/theme/hook'
+import { getIconSize, getPageScaleSoft, setSpText } from '@/utils/pixelRatio'
+import { useWindowSize } from '@/utils/hooks'
+import { useSurface, useTheme } from '@/store/theme/hook'
 import { useNavActiveId } from '@/store/common/hook'
+import { getSearchPlaceholder, getSearchScope } from '@/core/contextSearch'
+import { useToolPage } from '@/core/toolOverlay'
 
-const GlobalSearch = () => {
+interface Props {
+  full?: boolean
+}
+
+const GlobalSearch = ({ full = false }: Props) => {
   const theme = useTheme()
+  const surface = useSurface()
+  const navId = useNavActiveId()
+  const toolPage = useToolPage()
+  const scope = toolPage === 'setting' ? 'setting' : getSearchScope(navId)
   const [text, setText] = useState('')
   const inputRef = useRef<InputType>(null)
-  const navActiveId = useNavActiveId()
-  // “我的列表”页搜索当前列表内的歌曲，其余页面走网络搜索页
-  const isListSearch = navActiveId === 'nav_love'
-  const prevNavActiveIdRef = useRef(navActiveId)
+  const { width } = useWindowSize()
+  const k = getPageScaleSoft(width)
+  const s = (v: number) => Math.round(v * k)
 
-  useEffect(() => {
-    // 离开“我的列表”页时清掉列表搜索关键词
-    if (prevNavActiveIdRef.current === 'nav_love' && navActiveId !== 'nav_love') setText('')
-    prevNavActiveIdRef.current = navActiveId
-  }, [navActiveId])
-
-  const handleChangeText = (text: string) => {
-    setText(text)
-    if (isListSearch) global.app_event.triggerListSearch(text.trim())
-  }
+  const isSetting = full || scope === 'setting'
+  const boxH = s(isSetting ? 36 : 32)
+  const radius = s(isSetting ? 11 : 999)
 
   const handleSearch = () => {
     const searchText = text.trim()
-    if (isListSearch) {
-      global.app_event.triggerListSearch(searchText)
-      inputRef.current?.blur()
-      return
-    }
     if (!searchText) return
 
-    // 触发全局搜索事件
-    global.app_event.triggerSearch(searchText)
+    if (scope === 'online') global.app_event.triggerSearch(searchText)
+    else global.app_event.triggerContextSearch(scope, searchText)
     setText('')
     inputRef.current?.blur()
   }
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        full
+          ? { width: '100%', paddingRight: 0, maxWidth: undefined, flex: undefined }
+          : { paddingRight: s(10), maxWidth: s(156), minWidth: s(110) },
+      ]}
+    >
       <Input
         ref={inputRef}
-        placeholder="搜索..."
+        placeholder={getSearchPlaceholder(scope)}
         value={text}
-        onChangeText={handleChangeText}
+        onChangeText={setText}
         onSubmitEditing={handleSearch}
-        style={{ ...styles.input, backgroundColor: theme['c-primary-input-background'] }}
+        size={Math.round(14 * k)}
+        style={{
+          ...styles.input,
+          backgroundColor: surface.surface,
+          borderColor: surface.border,
+          borderWidth: StyleSheet.hairlineWidth,
+          height: boxH,
+          borderRadius: radius,
+          paddingLeft: s(isSetting ? 34 : 12),
+          paddingRight: s(isSetting ? 12 : 30),
+        }}
       />
-      <TouchableOpacity style={styles.searchBtn} onPress={handleSearch}>
-        <Icon name="search-2" color={theme['c-font-label']} size={18} />
-      </TouchableOpacity>
+
+      {isSetting ? (
+        <>
+          <View style={[styles.leftIcon, { left: s(11) }]} pointerEvents="none">
+            <Icon name="search-2" color={theme['c-font-label']} rawSize={s(15)} />
+          </View>
+        </>
+      ) : (
+        <TouchableOpacity
+          style={[styles.searchBtn, { right: s(15), paddingHorizontal: s(5) }]}
+          onPress={handleSearch}
+        >
+          <Icon
+            name="search-2"
+            color={theme['c-font-label']}
+            rawSize={Math.round(getIconSize(18) * k)}
+          />
+        </TouchableOpacity>
+      )}
     </View>
   )
 }
@@ -65,11 +98,12 @@ const styles = createStyle({
     alignItems: 'center',
     justifyContent: 'flex-end',
     paddingRight: 10,
-    maxWidth: 220, // 限制最大宽度
+    maxWidth: 220,
   },
   input: {
     height: 32,
-    paddingRight: 30, // 为按钮留出空间
+    borderRadius: 999,
+    paddingRight: 30,
   },
   searchBtn: {
     position: 'absolute',
@@ -78,6 +112,11 @@ const styles = createStyle({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 5,
+  },
+  leftIcon: {
+    position: 'absolute',
+    height: '100%',
+    justifyContent: 'center',
   },
 })
 

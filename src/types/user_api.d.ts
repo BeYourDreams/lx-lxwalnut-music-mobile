@@ -18,11 +18,12 @@ declare namespace LX {
       description: string
       // script: string
       allowShowUpdateAlert: boolean
+      ignoredUpdateSignature?: string
+      sourceUrl?: string
+      autoUpdate?: boolean
       author: string
       homepage: string
       version: string
-      /** 音源的更新地址，用于自动检查、更新到新版本 */
-      updateUrl?: string
       sources?: UserApiSources
     }
 

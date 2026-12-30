@@ -1,11 +1,9 @@
-// import { createStyle } from '@/utils/tools'
-import { useImperativeHandle, forwardRef, useState, useMemo } from 'react'
+import { useImperativeHandle, forwardRef, useState, useMemo, useEffect } from 'react'
 import { Modal, TouchableWithoutFeedback, View, type ModalProps as _ModalProps } from 'react-native'
 import { useStatusbarHeight } from '@/store/common/hook'
-// import { useWindowSize } from '@/utils/hooks'
+import { useSettingValue } from '@/store/setting/hook'
+import { setSystemBarsVisibility } from '@/utils/nativeModules/utils'
 
-// const styles = createStyle({
-//   container: {
 //     flex: 1,
 //   },
 //   // mask: {
@@ -21,21 +19,10 @@ import { useStatusbarHeight } from '@/store/common/hook'
 
 export interface ModalProps extends Omit<_ModalProps, 'visible'> {
   onHide?: () => void
-  /**
-   * 按返回键是否隐藏
-   */
+  onRequestHide?: () => void
   keyHide?: boolean
-  /**
-   * 点击背景是否隐藏
-   */
   bgHide?: boolean
-  /**
-   * 背景颜色
-   */
   bgColor?: string
-  /**
-   * 是否填充状态栏
-   */
   statusBarPadding?: boolean
 }
 
@@ -47,6 +34,7 @@ export default forwardRef<ModalType, ModalProps>(
   (
     {
       onHide = () => {},
+      onRequestHide,
       keyHide = true,
       bgHide = true,
       bgColor = 'rgba(0,0,0,0)',
@@ -57,20 +45,19 @@ export default forwardRef<ModalType, ModalProps>(
     ref
   ) => {
     const [visible, setVisible] = useState(false)
-    // const { window: windowSize } = useWindowSize()
     const statusBarHeight = useStatusbarHeight()
-    const handleRequestClose = () => {
-      if (keyHide) {
+    const hideNavigationBar = useSettingValue('common.hideNavigationBar')
+    const immersiveFullscreen = useSettingValue('common.immersiveFullscreen') ?? true
+    const hideStatusBar = useSettingValue('common.hideStatusBar')
+    const requestHide = () => {
+      if (onRequestHide) onRequestHide()
+      else {
         setVisible(false)
         onHide()
       }
     }
-    const handleBgClose = () => {
-      if (bgHide) {
-        setVisible(false)
-        onHide()
-      }
-    }
+    const handleRequestClose = () => { if (keyHide) requestHide() }
+    const handleBgClose = () => { if (bgHide) requestHide() }
 
     useImperativeHandle(ref, () => ({
       setVisible(_visible) {
@@ -82,25 +69,39 @@ export default forwardRef<ModalType, ModalProps>(
 
     const memoChildren = useMemo(() => children, [children])
 
+    useEffect(() => {
+      if (visible) {
+        requestAnimationFrame(() => {
+          setSystemBarsVisibility(hideNavigationBar, hideStatusBar)
+        })
+      }
+    }, [visible, hideNavigationBar, hideStatusBar])
+
     return (
       <Modal
         animationType="fade"
         transparent={true}
         hardwareAccelerated={true}
-        statusBarTranslucent={true}
+        statusBarTranslucent={immersiveFullscreen}
+        navigationBarTranslucent={immersiveFullscreen}
         visible={visible}
         onRequestClose={handleRequestClose}
         {...props}
       >
-        {/* <StatusBar /> */}
-        {/* <View style={{ flex: 1, paddingTop: statusBarPadding ? StatusBar.currentHeight : 0 }}> */}
-        <TouchableWithoutFeedback
-          style={{ flex: 1, paddingTop: statusBarPadding ? statusBarHeight : 0 }}
-          onPress={handleBgClose}
+        <View
+          style={{
+            flex: 1,
+            paddingTop: statusBarPadding ? statusBarHeight : 0,
+            backgroundColor: bgColor,
+          }}
         >
-          <View style={{ flex: 1, backgroundColor: bgColor }}>{memoChildren}</View>
-        </TouchableWithoutFeedback>
-        {/* </View> */}
+          <TouchableWithoutFeedback onPress={handleBgClose} style={{ flex: 1 }}>
+            <View style={{ flex: 1 }} />
+          </TouchableWithoutFeedback>
+          <View pointerEvents={onRequestHide ? 'box-none' : undefined} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+            {memoChildren}
+          </View>
+        </View>
       </Modal>
     )
   }

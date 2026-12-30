@@ -1,66 +1,35 @@
-import { memo, useCallback, useState } from 'react'
-import { View } from 'react-native'
-
-import SubTitle from '../../components/SubTitle'
-import Slider, { type SliderProps } from '../../components/Slider'
-import { useI18n } from '@/lang'
-import { useSettingValue } from '@/store/setting/hook'
-import { useTheme } from '@/store/theme/hook'
-import { createStyle } from '@/utils/tools'
-import Text from '@/components/common/Text'
-import { setDesktopLyricAlpha } from '@/core/desktopLyric'
+import { memo } from 'react'
 import { updateSetting } from '@/core/common'
+import { setDesktopLyricAlpha } from '@/core/desktopLyric'
+import { useSettingValue } from '@/store/setting/hook'
+import { useI18n } from '@/lang'
+import LyricSlider from './LyricSlider'
 
-export default memo(() => {
+const MIN = 10
+const MAX = 100
+const DEFAULT = 100
+
+export default memo(({ last = false }: { last?: boolean }) => {
   const t = useI18n()
-  const opacity = useSettingValue('desktopLyric.style.opacity')
-  const theme = useTheme()
-  const [sliderSize, setSliderSize] = useState(opacity)
-  const [isSliding, setSliding] = useState(false)
-  const handleSlidingStart = useCallback<NonNullable<SliderProps['onSlidingStart']>>(() => {
-    setSliding(true)
-  }, [])
-  const handleValueChange = useCallback<NonNullable<SliderProps['onValueChange']>>((value) => {
-    setSliderSize(value)
-  }, [])
-  const handleSlidingComplete = useCallback<NonNullable<SliderProps['onSlidingComplete']>>(
-    (value) => {
-      if (opacity == value) return
-      void setDesktopLyricAlpha(value)
-        .then(() => {
-          updateSetting({ 'desktopLyric.style.opacity': value })
-        })
-        .finally(() => {
-          setSliding(false)
-        })
-    },
-    [opacity]
-  )
+  const stored = useSettingValue('desktopLyric.style.opacity')
+  const value = Math.min(MAX, Math.max(MIN, Number.isFinite(stored) ? stored : DEFAULT))
 
   return (
-    <SubTitle title={t('setting_lyric_desktop_text_opacity')}>
-      <View style={styles.content}>
-        <Text style={{ color: theme['c-primary-font'] }}>{isSliding ? sliderSize : opacity}</Text>
-        <Slider
-          minimumValue={10}
-          maximumValue={100}
-          onSlidingComplete={handleSlidingComplete}
-          onValueChange={handleValueChange}
-          onSlidingStart={handleSlidingStart}
-          step={2}
-          value={opacity}
-        />
-      </View>
-    </SubTitle>
+    <LyricSlider
+      label={t('setting_lyric_desktop_text_opacity')}
+      labelEn="Alpha"
+      value={value}
+      min={MIN}
+      max={MAX}
+      step={2}
+      suffix="%"
+      active={value !== DEFAULT}
+      last={last}
+      onCommit={(next) => {
+        void setDesktopLyricAlpha(next).then(() => {
+          updateSetting({ 'desktopLyric.style.opacity': next })
+        })
+      }}
+    />
   )
-})
-
-const styles = createStyle({
-  content: {
-    flexGrow: 0,
-    flexShrink: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-  },
 })

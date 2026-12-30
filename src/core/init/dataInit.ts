@@ -1,95 +1,76 @@
-// import { getPlayInfo } from '@/utils/data'
-// import { log } from '@/utils/log'
-import { init as musicSdkInit } from '@/utils/musicSdk'
-import { getUserLists, setUserList } from '@/core/list'
-import { setNavActiveId } from '../common'
+import { setNavActiveId, updateSetting } from '../common'
 import { getViewPrevState } from '@/utils/data'
 import { bootLog } from '@/utils/bootLog'
 import { getDislikeInfo, setDislikeInfo } from '@/core/dislikeList'
 import { unlink } from '@/utils/fs'
+import { ensurePersistedAvatar } from '@/core/localAvatar'
 import { TEMP_FILE_PATH } from '@/utils/tools'
-// import { play, playList } from '../player/player'
-import wyUserApi from '@/utils/musicSdk/wy/user'
+import { getDownloadTasks } from '@/utils/data/download.ts'
 import {
-  setWyFollowedArtists,
-  setWyLikedSongs,
-  setWySubscribedAlbums,
-  setWySubscribedPlaylists,
-  setWyUid
-} from '@/store/user/action.ts'
-import type { FollowedArtistInfo, SubscribedAlbumInfo, SubscribedPlaylistInfo } from '@/store/user/state'
-import {getDownloadTasks} from "@/utils/data/download.ts";
-import downloadActions from '@/store/download/action';
-// const initPrevPlayInfo = async(appSetting: LX.AppSetting) => {
-//   const info = await getPlayInfo()
-//   global.lx.restorePlayInfo = null
-//   if (!info?.listId || info.index < 0) return
-//   const list = await getListMusics(info.listId)
-//   if (!list[info.index]) return
-//   global.lx.restorePlayInfo = info
-//   await playList(info.listId, info.index)
+  preloadHomeFeeds,
+  startHomeFeedPreload,
+  visibleFeedSources,
+  type FeedSource,
+} from '@/screens/Home/Vertical/homeFeed'
+import downloadActions from '@/store/download/action'
+import { userLists } from '@/utils/listManage'
+import { saveUserList } from '@/utils/data'
 
-//   if (appSetting['player.startupAutoPlay']) setTimeout(play)
-// }
+const REC_LIST_PREFIX = 'rec_'
+const ALBUM_LIST_MARK = '_album_'
+
+const isGeneratedList = (list: LX.List.UserListInfo): boolean =>
+  list.id.startsWith(REC_LIST_PREFIX) ||
+  (list.id.includes(ALBUM_LIST_MARK) && !!list.source && !!list.sourceListId)
+
+const migrateRecListOrigins = async (): Promise<{ migrated: number; remaining: number }> => {
+  let migrated = 0
+  for (const list of userLists) {
+    if (!isGeneratedList(list)) continue
+    if (list.origin !== 'created') continue
+    list.origin = 'collected'
+    migrated++
+  }
+  if (migrated > 0) await saveUserList(userLists)
+  const remaining = userLists.filter(
+    (list) => isGeneratedList(list) && list.origin === 'created'
+  ).length
+  return { migrated, remaining }
+}
 
 export default async (appSetting: LX.AppSetting) => {
-  // await Promise.all([
-  //   initUserApi(), // 自定义API
-  // ]).catch(err => log.error(err))
-  void musicSdkInit() // 初始化音乐sdk
+  // Started first, awaited before the home screen is pushed: the feed must be in memory
+  // before the first render, not read on mount.
+  const savedFeedSource = appSetting['common.homeFeedSource'] as FeedSource
+  const initialFeedSource = (() => {
+    const visible = visibleFeedSources()
+    return visible.some((item) => item.id === savedFeedSource) ? savedFeedSource : visible[0]?.id
+  })()
+  const homeFeedPreload = preloadHomeFeeds(initialFeedSource)
   bootLog('User list init...')
-  setUserList(await getUserLists()) // 获取用户列表
-  setDislikeInfo(await getDislikeInfo()) // 获取不喜欢列表
+  setDislikeInfo(await getDislikeInfo())
   bootLog('User list inited.')
 
+  const recOrigins = await migrateRecListOrigins()
+  bootLog(`List origins migrated. count=${recOrigins.migrated} left=${recOrigins.remaining}`)
 
-  bootLog('Download tasks init...');
-  const savedTasks = await getDownloadTasks();
-  downloadActions.setTasks(savedTasks);
-  bootLog('Download tasks inited.');
+  bootLog('Download tasks init...')
+  const savedTasks = await getDownloadTasks()
+  downloadActions.setTasks(savedTasks)
+  bootLog('Download tasks inited.')
 
-  // 获取网易云喜欢列表
-  const wy_cookie = appSetting['common.wy_cookie']
-  if (wy_cookie) {
-    bootLog('Wy like list init...')
-    wyUserApi.refreshCookie(wy_cookie, true).then((refreshedCookie: string) => {
-      const cookieToUse = refreshedCookie || wy_cookie
-      wyUserApi.getUid(cookieToUse)
-      .then((uid: string) =>
-      {
-        setWyUid(uid)
-        wyUserApi.getLikedSongList(uid, cookieToUse).then((ids: (string | number)[]) => {
-          setWyLikedSongs(ids)
-          bootLog('Wy like list inited.')
-        })
-        wyUserApi.getAllSublist(cookieToUse).then((artists: FollowedArtistInfo[]) => {
-          setWyFollowedArtists(artists)
-          bootLog('Wy followed artists inited.')
-        }).catch((err: any) => {
-          bootLog(`Wy followed artists init failed: ${err.message}`)
-        })
-        wyUserApi.getAllSubAlbumList(cookieToUse).then((albums: SubscribedAlbumInfo[]) => {
-          setWySubscribedAlbums(albums)
-          bootLog('Wy liked albums inited.')
-        }).catch((err: any) => {
-          bootLog(`Wy liked albums init failed: ${err.message}`)
-        })
-        wyUserApi.getUserPlaylists(uid, cookieToUse).then((playlists: SubscribedPlaylistInfo[]) => {
-          setWySubscribedPlaylists(playlists)
-          bootLog('Wy subscribed playlists inited.')
-        }).catch((err: any) => {
-          bootLog(`Wy subscribed playlists init failed: ${err.message}`)
-        })
-      })
-      .catch((err: any) => {
-        bootLog(`Wy like list init failed: ${err.message}`)
-      })
-    }).catch((err: any) => {
-      bootLog(`Wy cookie refresh failed: ${err?.message}`)
-    })
-  }
+  await homeFeedPreload
+  if (initialFeedSource) startHomeFeedPreload(initialFeedSource)
+  bootLog('Home feed snapshots preloaded.')
 
   setNavActiveId((await getViewPrevState()).id)
+  const avatarPath = appSetting['my_page.localUserAvatar']
+  if (avatarPath) {
+    const persistedAvatar = await ensurePersistedAvatar(avatarPath)
+    if (persistedAvatar !== avatarPath) {
+      updateSetting({ 'my_page.localUserAvatar': persistedAvatar })
+      bootLog(`Local avatar persisted. (${persistedAvatar ? 'migrated' : 'dropped dead path'})`)
+    }
+  }
   void unlink(TEMP_FILE_PATH)
-  // await initPrevPlayInfo(appSetting).catch(err => log.error(err)) // 初始化上次的歌曲播放信息
 }

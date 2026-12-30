@@ -1,80 +1,31 @@
-import { memo, useEffect } from 'react';
-import { View } from 'react-native';
-import InputItem, { type InputItemProps } from '../../components/InputItem';
-import { useI18n } from '@/lang';
-import { useSettingValue } from '@/store/setting/hook';
-import { updateSetting } from '@/core/common';
-import settingState from '@/store/setting/state';
-
-
-import { createStyle, toast } from '@/utils/tools';
-import Button from '../../components/Button';
-import CookieManager from '@react-native-cookies/cookies';
-import wyApi from '@/utils/musicSdk/wy/user';
-
-
-
-const syncCookieToNative = async (cookie: string) => {
-  const domain = 'https://music.163.com';
-  try {
-    // 1. 关键步骤：清除该域名的所有原生Cookie，`true` 表示使用共享存储
-    await CookieManager.clearAll(true);
-
-    if (cookie) {
-      // 2. 将新的Cookie字符串拆分并逐个设置回原生Cookie Jar
-      // 这样可以确保原生层也使用最新的Cookie
-      const cookiePairs = cookie.split(';').map(pair => pair.trim());
-      for (const pair of cookiePairs) {
-        const [name, ...valueParts] = pair.split('=');
-        if (name && valueParts.length > 0) {
-          await CookieManager.set(domain, {
-            name: name.trim(),
-            value: valueParts.join('=').trim(),
-            domain: '.music.163.com',
-            path: '/',
-          });
-        }
-      }
-    }
-    console.log('Native cookie synchronized successfully.');
-  } catch (error) {
-    console.error('Failed to sync native cookie:', error);
-    toast('Cookie 同步失败，部分请求可能异常', 'long');
-  }
-};
+import { memo, useCallback, useEffect } from 'react'
+import { View } from 'react-native'
+import InputItem, { type InputItemProps } from '../../components/InputItem'
+import { useI18n } from '@/lang'
+import { useSettingValue } from '@/store/setting/hook'
+import settingState from '@/store/setting/state'
+import { cancelManualCookieReplacement, clearManualPlatformCookie, replaceManualPlatformCookie } from '@/core/platformAccount'
+import { handleManualCookieEdit } from './handleManualCookieEdit'
+import { createStyle } from '@/utils/tools'
+import { enqueueWyCookieNativeSync } from '@/utils/wyCookieNativeSync'
+export { enqueueWyCookieNativeSync } from '@/utils/wyCookieNativeSync'
 
 export default memo(() => {
-  const t = useI18n();
-  const cookie = useSettingValue('common.wy_cookie');
+  const t = useI18n()
+  const cookie = useSettingValue('common.wy_cookie')
 
-  const setCookie = (val: string) => {
-    // 先同步到原生层
-    void syncCookieToNative(val).then(() => {
-      // 再更新应用状态
-      updateSetting({ 'common.wy_cookie': val });
-    });
-  };
-
-  const handleChanged: InputItemProps['onChanged'] = (text, callback) => {
-    callback(text);
-    setCookie(text);
-  };
-
-  const handleShowLoginModal = () => {
-    // 触发全局事件
-    global.app_event.emit('showWebLogin');
-  };
+  const handleChanged: InputItemProps['onChanged'] = useCallback((text, restore) => {
+    handleManualCookieEdit('wy', replaceManualPlatformCookie('wy', text, enqueueWyCookieNativeSync), restore)
+  }, [])
+  const onEdited = useCallback(() => cancelManualCookieReplacement('wy'), [])
 
   useEffect(() => {
-    const handleCookieSet = (cookie: string) => {
-      setCookie(cookie);
-    };
-
-    global.app_event.on('wy-cookie-set', handleCookieSet);
+    const handleCookieSet = () => enqueueWyCookieNativeSync(settingState.setting['common.wy_cookie'])
+    global.app_event.on('wy-cookie-set', handleCookieSet)
     return () => {
-      global.app_event.off('wy-cookie-set', handleCookieSet);
-    };
-  }, []);
+      global.app_event.off('wy-cookie-set', handleCookieSet)
+    }
+  }, [])
 
   return (
     <View style={styles.content}>
@@ -82,35 +33,17 @@ export default memo(() => {
         value={cookie}
         label={t('setting_basic_wy_cookie')}
         onChanged={handleChanged}
+        onEdited={onEdited}
+        clearLabel={t('logout')}
+        onClear={() => { void clearManualPlatformCookie('wy', enqueueWyCookieNativeSync) }}
         placeholder={t('setting_basic_wy_cookie_placeholder')}
       />
-
-        <Button onPress={handleShowLoginModal}>网页登录</Button>
-        <Button onPress={async () => {
-          const c = settingState?.setting?.['common.wy_cookie'] || cookie;
-          try {
-            const nc = await wyApi.refreshCookie(c, true);
-            if (nc && nc !== c) {
-              setCookie(nc);
-              toast('Cookie 已刷新', 'long');
-            } else {
-              toast('Cookie 无需更新或刷新失败', 'long');
-            }
-          } catch (e) {
-            toast('刷新失败', 'long');
-          }
-        }}>刷新登录状态</Button>
     </View>
-  );
-});
+  )
+})
 
 const styles = createStyle({
   content: {
     // marginTop: 10,
   },
-  btnContainer: {
-    marginBottom: 5,
-    paddingLeft: 20,
-    flexDirection: 'row',
-  },
-});
+})

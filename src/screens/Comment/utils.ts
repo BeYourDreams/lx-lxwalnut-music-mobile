@@ -14,7 +14,7 @@ export interface Comment {
   replyNum?: number
   reply: Comment[]
 }
-export interface CommentInfo {
+interface CommentInfo {
   source: LX.OnlineSource
   comments: Comment[]
   total: number
@@ -31,9 +31,7 @@ export const getNewComment = async (
 ): Promise<CommentInfo> => {
   let resp
   try {
-    const sdk = music[musicInfo.source]
-    if (!('comment' in sdk)) throw new Error('该音源暂不支持评论')
-    resp = await (sdk.comment.getComment(
+    resp = await (music[musicInfo.source].comment.getComment(
       toOldMusicInfo(musicInfo),
       page,
       limit
@@ -54,9 +52,7 @@ export const getHotComment = async (
 ): Promise<CommentInfo> => {
   let resp
   try {
-    const sdk = music[musicInfo.source]
-    if (!('comment' in sdk)) throw new Error('该音源暂不支持评论')
-    resp = await (sdk.comment.getHotComment(
+    resp = await (music[musicInfo.source].comment.getHotComment(
       toOldMusicInfo(musicInfo),
       page,
       limit
@@ -79,10 +75,7 @@ export const filterList = (list: Comment[]) => {
   })
 }
 
-export const sendComment = async (
-  songmid: string,
-  content: string
-): Promise<any> => {
+export const sendComment = async (songmid: string, content: string): Promise<any> => {
   return (music as any).wy.comment.sendComment(songmid, content)
 }
 
@@ -94,9 +87,6 @@ export const replyComment = async (
   return (music as any).wy.comment.replyComment(songmid, content, commentId)
 }
 
-export const deleteComment = async (
-  songmid: string,
-  commentId: string
-): Promise<any> => {
+export const deleteComment = async (songmid: string, commentId: string): Promise<any> => {
   return (music as any).wy.comment.deleteComment(songmid, commentId)
 }

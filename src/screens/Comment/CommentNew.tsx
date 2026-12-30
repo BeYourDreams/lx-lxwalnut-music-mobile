@@ -16,7 +16,6 @@ export default ({
   actions?: CommentFloorActions
   refreshKey?: number
 }) => {
-  // const [isLoading, setIsLoading] = useState(false)
   const listRef = useRef<ListType>(null)
   const listInfo = useRef({
     page: 1,
@@ -40,7 +39,7 @@ export default ({
         return commentInfo
       })
       .catch(async (err) => {
-        console.log(err)
+        console.log(err instanceof Error ? err.message : err)
         if (err.message != '取消请求') {
           listInfo.current.isLoading = false
           // setIsLoading(false)
@@ -88,7 +87,7 @@ export default ({
   }
 
   const handleShowComment = (musicInfo: LX.Music.MusicInfoOnline) => {
-    if (!musicInfo.id || !('comment' in music[musicInfo.source])) return
+    if (!musicInfo.id || !music[musicInfo.source].comment) return
     listInfo.current.page = 1
     listInfo.current.total = 0
     listInfo.current.maxPage = 1
@@ -124,5 +123,12 @@ export default ({
     handleListRefresh()
   }, [refreshKey])
 
-  return <List ref={listRef} onLoadMore={handleListLoadMore} onRefresh={handleListRefresh} actions={actions} />
+  return (
+    <List
+      ref={listRef}
+      onLoadMore={handleListLoadMore}
+      onRefresh={handleListRefresh}
+      actions={actions}
+    />
+  )
 }

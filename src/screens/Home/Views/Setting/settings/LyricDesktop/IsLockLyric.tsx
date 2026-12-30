@@ -1,31 +1,25 @@
 import { memo } from 'react'
-import { View } from 'react-native'
+import { updateSetting } from '@/core/common'
+import { toggleDesktopLyricLock } from '@/core/desktopLyric'
 import { useSettingValue } from '@/store/setting/hook'
 import { useI18n } from '@/lang'
-import { createStyle } from '@/utils/tools'
+import SwitchRow from './SwitchRow'
 
-import CheckBoxItem from '../../components/CheckBoxItem'
-import { toggleDesktopLyricLock } from '@/core/desktopLyric'
-import { updateSetting } from '@/core/common'
-
-export default memo(() => {
+export default memo(({ last = false }: { last?: boolean }) => {
   const t = useI18n()
-  const isLock = useSettingValue('desktopLyric.isLock')
-  const setLock = (isLock: boolean) => {
-    void toggleDesktopLyricLock(isLock).then(() => {
-      updateSetting({ 'desktopLyric.isLock': isLock })
-    })
-  }
+  const value = useSettingValue('desktopLyric.isLock')
 
   return (
-    <View style={styles.content}>
-      <CheckBoxItem check={isLock} onChange={setLock} label={t('setting_lyric_desktop_lock')} />
-    </View>
+    <SwitchRow
+      label={t('setting_lyric_desktop_lock')}
+      labelEn="Lock"
+      value={value}
+      last={last}
+      onChange={(next) => {
+        void toggleDesktopLyricLock(next).then(() => {
+          updateSetting({ 'desktopLyric.isLock': next })
+        })
+      }}
+    />
   )
-})
-
-const styles = createStyle({
-  content: {
-    marginTop: 5,
-  },
 })

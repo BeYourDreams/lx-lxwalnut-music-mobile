@@ -4,8 +4,6 @@ const pkgDir = '../../package.json'
 const pkg = require(pkgDir)
 const version = require('../version.json')
 const chalk = require('chalk')
-const { computeNextVersionLocal, todayVersion } = require('./bump-version.cjs')
-const { changelogFromGit } = require('./changelog.cjs')
 const pkg_bak = JSON.stringify(pkg, null, 2)
 const version_bak = JSON.stringify(version, null, 2)
 const parseChangelog = require('changelog-parser')
@@ -18,8 +16,6 @@ const getPrevVer = () =>
   })
 
 const updateChangeLog = async (newVerNum, newChangeLog) => {
-  // ponytail: 根目录 CHANGELOG.md 未纳入版本库，没有就不写（version.json.history 才是记录）
-  if (!fs.existsSync(changelogPath)) return
   let changeLog = fs.readFileSync(changelogPath, 'utf-8')
   const prevVer = await getPrevVer()
   const log = `## [${newVerNum}](${pkg.repository.url.replace(/^git\+(http.+)\.git$/, '$1')}/compare/v${prevVer}...v${newVerNum}) - ${formatTime()}\n\n${newChangeLog}`
@@ -28,11 +24,11 @@ const updateChangeLog = async (newVerNum, newChangeLog) => {
 
 module.exports = async (newVerNum) => {
   if (!newVerNum) {
-    let { pkgVersion, version } = require('../version.json')
-    newVerNum = computeNextVersionLocal(pkg?.version || pkgVersion, todayVersion())
+    let verArr = pkg.version.split('.')
+    verArr[verArr.length - 1] = parseInt(verArr[verArr.length - 1]) + 1
+    newVerNum = verArr.join('.')
   }
-// 更新日志统一由最近 10 次提交生成；生成失败沿用上一版说明，避免窗口空白
-  const newMDChangeLog = changelogFromGit(10, jp('../../')) || version.desc
+  const newMDChangeLog = fs.readFileSync(jp('../changeLog.md'), 'utf-8')
   version.history.unshift({
     version: version.version,
     desc: version.desc,
@@ -40,8 +36,7 @@ module.exports = async (newVerNum) => {
   version.version = newVerNum
   version.desc = newMDChangeLog.replace(/(?:^|(\n))#{1,6} (.+)\n/g, '$1$2').trim()
   pkg.version = newVerNum
-  // versionCode 由 version（YY.MM.DD[.N]）推导，单一来源；带 .N 时 code 也递增，同日多包互不覆盖
-  pkg.versionCode = parseInt(newVerNum.replace(/\./g, ''))
+  pkg.versionCode = pkg.versionCode + 1
 
   console.log(chalk.blue('new version: ') + chalk.green(newVerNum))
 

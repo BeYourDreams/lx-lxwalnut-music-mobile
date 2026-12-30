@@ -2,32 +2,37 @@ import { Navigation } from 'react-native-navigation'
 import * as screenNames from './screenNames'
 import * as navigations from './navigation'
 import registerScreens from './registerScreens'
-import { removeComponentId } from '@/core/common'
-import { onAppLaunched } from './regLaunchedEvent'
+import commonActions from '@/store/common/action'
+import { initLogFilter } from '@/utils/debugLog'
+import commonState from '@/store/common/state'
+import { COMPONENT_IDS } from '@/config/constant'
+import { setScreenOrientation } from '@/utils/nativeModules/utils'
+import { shouldLockLandscape } from '@/utils/landscape'
 
 let unRegisterEvent: ReturnType<
   ReturnType<typeof Navigation.events>['registerScreenPoppedListener']
 >
 
-const init = (callback: () => void | Promise<void>) => {
+function applyOrientationToAll(): void {
+  const lock = shouldLockLandscape()
+  // RNN cannot clear a saved per-screen orientation with []; only the default is replaced.
+  Navigation.setDefaultOptions({ layout: { orientation: lock ? ['landscape'] : [] } })
+  const active = commonState.componentIds[commonState.componentIds.length - 1]
+  setScreenOrientation(lock || active?.name === COMPONENT_IDS.visualizer ? 'landscape' : 'auto')
+}
+
+const init = () => {
+  void initLogFilter()
+
   // Register all screens on launch
   registerScreens()
 
   if (unRegisterEvent) unRegisterEvent.remove()
 
-  Navigation.setDefaultOptions({
-    // animations: {
-    //   setRoot: {
-    //     waitForRender: true,
-    //   },
-    // },
-  })
+  commonActions.resetComponentIds()
+  applyOrientationToAll()
   unRegisterEvent = Navigation.events().registerScreenPoppedListener(({ componentId }) => {
-    removeComponentId(componentId)
-  })
-  onAppLaunched(() => {
-    console.log('Register app launched listener')
-    void callback()
+    commonActions.removeComponentId(componentId)
   })
 }
 
@@ -35,4 +40,4 @@ export * from './utils'
 export * from './event'
 export * from './hooks'
 
-export { init, screenNames, navigations }
+export { init, screenNames, navigations, applyOrientationToAll }

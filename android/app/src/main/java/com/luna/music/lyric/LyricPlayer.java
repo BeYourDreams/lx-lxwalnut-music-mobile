@@ -20,6 +20,7 @@ public class LyricPlayer {
 
   String lyric = "";
   ArrayList<String> extendedLyrics = new ArrayList<>();
+  protected int translationIndex = -1;
   List<HashMap> lines = new ArrayList<>();
   HashMap tags = new HashMap();
   boolean isPlay = false;
@@ -123,7 +124,7 @@ public class LyricPlayer {
       .replaceAll(t_rxp_3, ".$1");
   }
 
-  private void parseExtendedLyric(HashMap linesMap, String extendedLyric) {
+  private void parseExtendedLyric(HashMap linesMap, String extendedLyric, boolean isTranslation) {
     String[] extendedLyricLines = extendedLyric.split("\r\n|\n|\r");
     for (String translationLine : extendedLyricLines) {
       String line = translationLine.trim();
@@ -137,7 +138,10 @@ public class LyricPlayer {
             String timeStr = timeMatchResult.group();
             timeStr = formatTimeLabel(timeStr);
             HashMap targetLine = (HashMap) linesMap.get(timeStr);
-            if (targetLine != null) ((ArrayList<String>) targetLine.get("extendedLyrics")).add(text);
+            if (targetLine != null) {
+              ((ArrayList<String>) targetLine.get("extendedLyrics")).add(text);
+              if (isTranslation) targetLine.put("translation", text);
+            }
           }
         }
       }
@@ -202,6 +206,7 @@ public class LyricPlayer {
             lineInfo.put("time", time);
             lineInfo.put("text", text);
             lineInfo.put("extendedLyrics", new ArrayList<String>(extendedLyrics.size()));
+            lineInfo.put("translation", "");
             timeMap.put(timeStr, time);
             linesMap.put(timeStr, lineInfo);
           }
@@ -209,8 +214,8 @@ public class LyricPlayer {
       }
     }
 
-    for (String extendedLyric : extendedLyrics) {
-      parseExtendedLyric(linesMap, extendedLyric);
+    for (int i = 0; i < extendedLyrics.size(); i++) {
+      parseExtendedLyric(linesMap, extendedLyrics.get(i), i == translationIndex);
     }
 
     Set<Entry<String, Integer>> set = timeMap.entrySet();

@@ -8,17 +8,15 @@ import {
   getDataMultiple,
 } from '@/plugins/storage'
 import { DEFAULT_SETTING, LIST_IDS, storageDataPrefix, type NAV_ID_Type } from '@/config/constant'
+import { AppState } from 'react-native'
 import { throttle } from './common'
-// import { gzip, ungzip } from '@/utils/nativeModules/gzip'
-// import { readFile, writeFile, temporaryDirectoryPath, unlink } from '@/utils/fs'
-// import { isNotificationsEnabled, openNotificationPermissionActivity, shareText } from '@/utils/nativeModules/utils'
-// import { i18n } from '@/plugins/i18n'
-// import musicSdk from '@/utils/musicSdk'
+import { normalizeUserApiUrl } from './userApiImport'
 
 const fontSizeKey = storageDataPrefix.fontSize
 const themeKey = storageDataPrefix.theme
 const playInfoStorageKey = storageDataPrefix.playInfo
 const playHistoryStorageKey = storageDataPrefix.playHistory
+const playStatsStorageKey = storageDataPrefix.playStats
 const userListKey = storageDataPrefix.userList
 const viewPrevStateKey = storageDataPrefix.viewPrevState
 const listScrollPositionKey = storageDataPrefix.listScrollPosition
@@ -40,10 +38,7 @@ const openStoragePathPrefix = storageDataPrefix.openStoragePath
 const selectedManagedFolderPrefix = storageDataPrefix.selectedManagedFolder
 const lastSelectQualityKey = storageDataPrefix.lastSelectQuality
 const wyUidCachePrefix = storageDataPrefix.wyUidCache
-const wyCookieRefreshTimeKey = storageDataPrefix.wyCookieRefreshTime
-
-// const defaultListKey = listPrefix + 'default'
-// const loveListKey = listPrefix + 'love'
+const localAnnouncementIdKey = storageDataPrefix.localAnnouncementId
 
 let listPosition: LX.List.ListPositionInfo
 let listPrevSelectId: string
@@ -73,7 +68,7 @@ const saveViewPrevStateThrottle = throttle((state) => {
   void saveData(viewPrevStateKey, state)
 }, 1000)
 
-export const getFontSize = async () => (await getData<number>(fontSizeKey)) ?? 1
+export const getFontSize = async () => Math.min((await getData<number>(fontSizeKey)) ?? 1, 1.1)
 export const saveFontSize = async (size: number) => {
   await saveData(fontSizeKey, size)
 }
@@ -127,6 +122,22 @@ const saveListUpdateInfoThrottle = throttle(() => {
   void saveData(listUpdateInfoKey, listUpdateInfo)
 }, 1000)
 
+const pendingThrottleFlushers: Array<{ flush: () => void }> = [
+  saveListPositionThrottle,
+  saveSearchSettingThrottle,
+  saveSearchHistoryThrottle,
+  saveSongListSettingThrottle,
+  saveLeaderboardSettingThrottle,
+  saveViewPrevStateThrottle,
+  saveListPrevSelectIdThrottle,
+  saveListUpdateInfoThrottle,
+]
+
+AppState.addEventListener('change', (next) => {
+  if (next === 'active') return
+  for (const flusher of pendingThrottleFlushers) flusher.flush()
+})
+
 const initListUpdateInfo = async () => {
   listUpdateInfo ??= (await getData(listUpdateInfoKey)) ?? {}
 }
@@ -139,21 +150,6 @@ export const saveListUpdateInfo = async (info: LX.List.ListUpdateInfo) => {
   listUpdateInfo = info
   saveListUpdateInfoThrottle()
 }
-export const setListAutoUpdate = async (id: string, enable: boolean) => {
-  await initListUpdateInfo()
-  const targetInfo = listUpdateInfo[id] ?? { updateTime: 0, isAutoUpdate: false }
-  targetInfo.isAutoUpdate = enable
-  listUpdateInfo[id] = targetInfo
-  saveListUpdateInfoThrottle()
-}
-export const setListUpdateTime = async (id: string, time: number) => {
-  await initListUpdateInfo()
-  const targetInfo = listUpdateInfo[id] ?? { updateTime: 0, isAutoUpdate: false }
-  targetInfo.updateTime = time
-  listUpdateInfo[id] = targetInfo
-  saveListUpdateInfoThrottle()
-}
-// export const setListUpdateInfo = (id, { updateTime, isAutoUpdate }) => {
 //   listUpdateInfo[id] = { updateTime, isAutoUpdate }
 //   saveListUpdateInfo()
 // }
@@ -182,7 +178,6 @@ export const saveIgnoreVersion = (version: string | null) => {
     void saveData(ignoreVersionKey, version)
   }
 }
-// 获取忽略更新的版本号
 export const getIgnoreVersion = async () => {
   if (ignoreVersion === undefined)
     ignoreVersion = (await getData<string | null>(ignoreVersionKey)) ?? null
@@ -198,11 +193,25 @@ export const saveIgnoreVersionFailTipTime = (time: number | null) => {
     void saveData(ignoreVersionFailTipTimeKey, time)
   }
 }
-// 获取忽略更新的版本号
 export const getIgnoreVersionFailTipTime = async () => {
   if (ignoreVersionFailTipTime === undefined)
     ignoreVersionFailTipTime = await getData<number | null>(ignoreVersionFailTipTimeKey)
   return ignoreVersionFailTipTime ?? 0
+}
+
+let localAnnouncementId: string | null | undefined
+export const saveLocalAnnouncementId = (id: string | null) => {
+  localAnnouncementId = id
+  if (id == null) {
+    void removeData(localAnnouncementIdKey)
+  } else {
+    void saveData(localAnnouncementIdKey, id)
+  }
+}
+export const getLocalAnnouncementId = async () => {
+  if (localAnnouncementId === undefined)
+    localAnnouncementId = (await getData<string | null>(localAnnouncementIdKey)) ?? null
+  return localAnnouncementId
 }
 
 let openStoragePath: string | null = ''
@@ -216,7 +225,6 @@ export const saveOpenStoragePath = async (path: string) => {
     await removeData(openStoragePathPrefix)
   }
 }
-// 获取上次打开的存储路径
 export const getOpenStoragePath = async () => {
   if (openStoragePath === '') {
     openStoragePath = await getData<string | null>(openStoragePathPrefix)
@@ -245,35 +253,20 @@ export const getSearchHistory = async () => {
   return [...searchHistoryList]
 }
 export const saveSearchHistory = async (historyList: typeof searchHistoryList) => {
-  // if (!searchHistoryList) await getSearchHistory()
   searchHistoryList = historyList
   saveSearchHistoryThrottle()
 }
 
-export const getSongListSetting = async () => {
+const getSongListSetting = async () => {
   songListSetting ??= (await getData(songListSettingKey)) ?? { ...DEFAULT_SETTING.songList }
   return { ...songListSetting }
 }
-export const saveSongListSetting = async (
-  setting: Partial<(typeof DEFAULT_SETTING)['songList']>
-) => {
-  if (!songListSetting) await getSongListSetting()
-  songListSetting = Object.assign(songListSetting, setting)
-  saveSongListSettingThrottle()
-}
 
-export const getLeaderboardSetting = async () => {
+const getLeaderboardSetting = async () => {
   leaderboardSetting ??= (await getData(leaderboardSettingKey)) ?? {
     ...DEFAULT_SETTING.leaderboard,
   }
   return { ...leaderboardSetting }
-}
-export const saveLeaderboardSetting = async (
-  setting: Partial<(typeof DEFAULT_SETTING)['leaderboard']>
-) => {
-  if (!leaderboardSetting) await getLeaderboardSetting()
-  leaderboardSetting = Object.assign(leaderboardSetting, setting)
-  saveLeaderboardSettingThrottle()
 }
 
 export const getViewPrevState = async () => {
@@ -287,21 +280,27 @@ export const saveViewPrevState = (state: { id: NAV_ID_Type }) => {
 
 const idFixRxp = /\.0$/
 /**
- * 获取用户列表
+ * Get user lists
  */
-export const getUserLists = async (): Promise<LX.List.UserListInfo[]> => {
-  const list = (await getData<LX.List.UserListInfo[]>(userListKey)) ?? []
+export const getStoredUserLists = async (strict = false) => {
+  const list = await getData<LX.List.UserListInfo[]>(userListKey, strict)
+  if (list == null) return list
+  if (strict && !Array.isArray(list)) throw new Error('本地歌单目录无效')
   for (const info of list) {
-    // 兼容v2.3.0之前版本PC端插入数字类型的ID导致其意外在末尾追加 .0 的问题
     if (info.sourceListId?.endsWith?.('.0')) {
       info.sourceListId = info.sourceListId.replace(idFixRxp, '')
     }
+    info.origin =
+      info.origin === 'created' || (!info.origin && !info.source && !info.sourceListId)
+        ? 'created'
+        : 'collected'
   }
   return list
 }
+export const getUserLists = async () => (await getStoredUserLists()) ?? []
 
 /**
- * 保存用户列表
+ * Save songs in list
  * @param listInfo
  */
 export const saveUserList = async (listInfo: LX.List.UserListInfo[]) => {
@@ -309,24 +308,25 @@ export const saveUserList = async (listInfo: LX.List.UserListInfo[]) => {
 }
 
 /**
- * 获取列表内歌曲
- * @param listId 列表id
+ * Get songs in list
+ * @param listId List id
  * @returns
  */
-export const getListMusics = async (listId: string): Promise<LX.Music.MusicInfo[]> => {
-  const list = await getData<LX.Music.MusicInfo[]>(listPrefix + listId)
-  return list ?? []
-}
+export const getStoredListMusics = (listId: string, strict = false) =>
+  getData<LX.Music.MusicInfo[]>(listPrefix + listId, strict)
+export const getListMusics = async (listId: string): Promise<LX.Music.MusicInfo[]> =>
+  (await getStoredListMusics(listId)) ?? []
 
 /**
- * 保存列表内歌曲
- * @param listData 列表数据
+ * Save songs in list
+ * @param listData List data
  */
 export const saveListMusics = async (
-  listData: Array<{ id: string; musics: LX.Music.MusicInfo[] }>
+  listData: Array<{ id: string; musics: LX.Music.MusicInfo[] }>,
+  beforeWrite?: () => void,
 ) => {
-  if (listData.length > 1) {
-    await saveDataMultiple(listData.map((list) => [listPrefix + list.id, list.musics]))
+  if (beforeWrite || listData.length > 1) {
+    await saveDataMultiple(listData.map((list) => [listPrefix + list.id, list.musics]), beforeWrite)
   } else {
     const list = listData[0]
     await saveData(listPrefix + list.id, list.musics)
@@ -334,7 +334,7 @@ export const saveListMusics = async (
 }
 
 /**
- * 移除歌曲列表
+ * Remove song list
  * @param ids
  */
 export const removeListMusics = async (ids: string[]): Promise<void> => {
@@ -349,25 +349,55 @@ export const removeListMusics = async (ids: string[]): Promise<void> => {
   } else {
     await removeData(listPrefix + ids[0])
   }
-  // await saveData(listSortPrefix, global.lx.listSort)
   // delaySaveListScrollPosition(global.lx.listScrollPosition)
 }
 
+const musicUrlQualities = [
+  '128k',
+  '320k',
+  'flac',
+  'hires',
+  'atmos',
+  'atmos_plus',
+  'master',
+] as const
+
 export const getMusicUrl = async (musicInfo: LX.Music.MusicInfo, type: LX.Quality) =>
   getData<string>(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`).then((url) => url ?? '')
-export const saveMusicUrl = async (musicInfo: LX.Music.MusicInfo, type: LX.Quality, url: string) =>
+export const saveMusicUrl = async (
+  musicInfo: LX.Music.MusicInfo,
+  type: LX.Quality,
+  url: string
+) => {
+  if (!url) return
   saveData(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`, url)
+}
+export const invalidateMusicUrl = async (musicInfo: LX.Music.MusicInfo, type: LX.Quality) => {
+  await saveData(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`, '')
+}
 export const clearMusicUrl = async (keys?: string[]) => {
   if (!keys) keys = (await getAllKeys()).filter((key) => key.startsWith(storageDataPrefix.musicUrl))
   await removeDataMultiple(keys)
 }
 
+const LYRIC_CACHE_VERSION = 3
+export const LYRIC_LX_VERSION = 2
+
+type CachedLyricInfo = LX.Music.LyricInfo & { cacheVersion?: number }
+
+const isValidLyricCache = (info: CachedLyricInfo | null | undefined): boolean =>
+  info?.cacheVersion === LYRIC_CACHE_VERSION
+
 export const getLyric = async (musicInfo: LX.Music.MusicInfo) =>
-  getData<LX.Music.LyricInfo>(`${storageDataPrefix.lyric}${musicInfo.id}`).then(
-    (lrcInfo) => lrcInfo ?? { lyric: '' }
+  getData<CachedLyricInfo>(`${storageDataPrefix.lyric}${musicInfo.id}`).then((lrcInfo) =>
+    isValidLyricCache(lrcInfo) ? (lrcInfo as LX.Music.LyricInfo) : { lyric: '' }
   )
 export const saveLyric = async (musicInfo: LX.Music.MusicInfo, lyricInfo: LX.Music.LyricInfo) =>
-  saveData(`${storageDataPrefix.lyric}${musicInfo.id}`, lyricInfo)
+  saveData(`${storageDataPrefix.lyric}${musicInfo.id}`, {
+    ...lyricInfo,
+    lxlyricVersion: lyricInfo.lxlyric ? LYRIC_LX_VERSION : undefined,
+    cacheVersion: LYRIC_CACHE_VERSION,
+  })
 export const clearLyric = async (keys?: string[]) => {
   if (!keys) keys = (await getAllKeys()).filter((key) => key.startsWith(storageDataPrefix.lyric))
   await removeDataMultiple(keys)
@@ -376,12 +406,6 @@ export const saveEditedLyric = async (
   musicInfo: LX.Music.MusicInfo,
   lyricInfo: LX.Music.LyricInfo
 ) => saveData(`${storageDataPrefix.lyric}${musicInfo.id}_edited`, lyricInfo)
-export const clearEditedLyric = async () => {
-  let keys = (await getAllKeys()).filter(
-    (key) => key.startsWith(storageDataPrefix.lyric) && key.endsWith('_edited')
-  )
-  await removeDataMultiple(keys)
-}
 export const getPlayerLyric = async (
   musicInfo: LX.Music.MusicInfo
 ): Promise<LX.Player.LyricInfo> => {
@@ -392,18 +416,19 @@ export const getPlayerLyric = async (
     const lyricInfo: LX.Music.LyricInfo = (lrcInfo_edited[1] as LX.Music.LyricInfo | null) ?? {
       lyric: '',
     }
-    let rawLyricInfo: LX.Music.LyricInfo = (lrcInfo[1] as LX.Music.LyricInfo | null) ?? {
-      lyric: '',
-    }
+    const cachedLyricInfo = lrcInfo[1] as CachedLyricInfo | null
+    const rawLyricInfo: LX.Music.LyricInfo = isValidLyricCache(cachedLyricInfo)
+      ? (cachedLyricInfo as LX.Music.LyricInfo)
+      : { lyric: '' }
     return lyricInfo.lyric
       ? {
-        ...lyricInfo,
-        rawlrcInfo: rawLyricInfo,
-      }
+          ...lyricInfo,
+          rawlrcInfo: rawLyricInfo,
+        }
       : {
-        ...rawLyricInfo,
-        rawlrcInfo: rawLyricInfo,
-      }
+          ...rawLyricInfo,
+          rawlrcInfo: rawLyricInfo,
+        }
   })
 }
 
@@ -420,24 +445,19 @@ export const clearOtherSource = async (keys?: string[]) => {
 }
 
 /**
- * 获取不喜欢列表信息
- * @returns 不喜欢列表信息
+ * Get dislike list rules
+ * @returns Dislike list rules
  */
 export const getDislikeListRules = async () => {
   return (await getData<string>(dislikeListPrefix)) ?? ''
 }
 /**
- * 保存列表信息
- * @param rules 规则信息
+ * Save list rules
+ * @param rules Rules info
  */
 export const saveDislikeListRules = async (rules: string) => {
   await saveData(dislikeListPrefix, rules)
 }
-
-// export const clearMusicUrlAndLyric = async() => {
-//   let keys = (await getAllKeys()).filter(key => key.startsWith(storageDataPrefix.musicUrl) || key.startsWith(storageDataPrefix.lyric))
-//   await removeDataMultiple(keys)
-// }
 
 export const getMetaCache = async () => {
   const keys = await getAllKeys()
@@ -458,7 +478,6 @@ export const getMetaCache = async () => {
 export const savePlayInfo = async (playInfo: LX.Player.SavedPlayInfo) => {
   return saveData(playInfoStorageKey, playInfo)
 }
-// 获取上次关闭时的当前歌曲播放信息
 export const getPlayInfo = async () => {
   return getData<LX.Player.SavedPlayInfo | null>(playInfoStorageKey)
 }
@@ -467,15 +486,66 @@ export const savePlayHistory = async (history: LX.Player.PlayHistoryItem[]) => {
   return saveData(playHistoryStorageKey, history)
 }
 
-export const getPlayHistory = async () => {
-  return getData<LX.Player.PlayHistoryItem[] | null>(playHistoryStorageKey).then((history) => history ?? [])
+export const getPlayHistory = async (strict = false) => {
+  return getData<LX.Player.PlayHistoryItem[] | null>(playHistoryStorageKey, strict).then(
+    (history) => history ?? []
+  )
 }
 
-let selectedManagedFolder: string | null = ''
-export const setSelectedManagedFolder = async (uri: string) => {
-  selectedManagedFolder = uri
-  return saveData(selectedManagedFolderPrefix, uri)
+const playStatsMonthPrefix = playStatsStorageKey + ':'
+const validStatsMonth = /^\d{4}-(0[1-9]|1[0-2])$/
+
+export const isPlayStatsStorageKey = (key: string) => {
+  // Chunk keys use the parent key followed by a numeric part index.
+  const raw = key.replace(/^@___PART(?:_A)?___/, '')
+  if (raw === playStatsStorageKey) return true
+  if (raw.startsWith(playStatsMonthPrefix)) {
+    const month = raw.slice(playStatsMonthPrefix.length)
+    return validStatsMonth.test(month) ||
+      (raw !== key && /^\d{4}-(0[1-9]|1[0-2])\d+$/.test(month))
+  }
+  return raw !== key && raw.startsWith(playStatsStorageKey) &&
+    /^\d+$/.test(raw.slice(playStatsStorageKey.length))
 }
+
+export const isValidPlayStatsItem = (value: unknown): value is LX.Player.PlayStatsItem => {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<LX.Player.PlayStatsItem>
+  return typeof item.id === 'string' && !!item.id &&
+    typeof item.musicId === 'string' && !!item.musicId &&
+    typeof item.source === 'string' && !!item.source &&
+    typeof item.name === 'string' &&
+    typeof item.playedAt === 'number' && Number.isFinite(item.playedAt) && item.playedAt > 0 &&
+    typeof item.playTime === 'number' && Number.isFinite(item.playTime) &&
+    typeof item.maxTime === 'number' && Number.isFinite(item.maxTime)
+}
+
+const readStats = async (key: string): Promise<LX.Player.PlayStatsItem[] | null> => {
+  const list = await getData<LX.Player.PlayStatsItem[]>(key, true)
+  if (list !== null && (!Array.isArray(list) || !list.every(isValidPlayStatsItem))) {
+    throw new Error(`Invalid playback statistics: ${key}`)
+  }
+  return list
+}
+
+export const getLegacyPlayStats = () => readStats(playStatsStorageKey)
+export const removeLegacyPlayStats = () => removeData(playStatsStorageKey)
+export const getPlayStatsMonth = (month: string) => readStats(playStatsMonthPrefix + month)
+export const savePlayStatsMonth = (month: string, list: LX.Player.PlayStatsItem[]) =>
+  saveData(playStatsMonthPrefix + month, list)
+export const savePlayStatsMonths = (months: Map<string, LX.Player.PlayStatsItem[]>, metadata?: [string, unknown]) => {
+  const data: Array<[string, unknown]> = [...months].map(([month, list]) => [playStatsMonthPrefix + month, list])
+  if (metadata) data.push(metadata)
+  return data.length ? saveDataMultiple(data) : Promise.resolve()
+}
+export const getPlayStatsMonths = async () => (await getAllKeys())
+  .filter(key => key.startsWith(playStatsMonthPrefix) &&
+    validStatsMonth.test(key.slice(playStatsMonthPrefix.length)))
+  .map(key => key.slice(playStatsMonthPrefix.length))
+export const removePlayStatsMonths = (months: string[]) =>
+  removeDataMultiple(months.map(month => playStatsMonthPrefix + month))
+
+let selectedManagedFolder: string | null = ''
 export const getSelectedManagedFolder = async () => {
   if (selectedManagedFolder != '') return selectedManagedFolder
   let uri = await getData<string>(selectedManagedFolderPrefix)
@@ -499,13 +569,11 @@ export const getSyncHost = async () => {
   if (syncHostInfo === undefined) {
     syncHostInfo = (await getData(syncHostPrefix)) ?? ''
 
-    // 清空1.0.0之前版本的同步主机
     if (typeof syncHostInfo == 'object') syncHostInfo = ''
   }
   return syncHostInfo
 }
 export const setSyncHost = async (host: string) => {
-  // let hostInfo = await getData(syncHostPrefix) || {}
   // hostInfo.host = host
   // hostInfo.port = port
   syncHostInfo = host
@@ -516,7 +584,6 @@ export const getSyncHostHistory = async () => {
   if (syncHostHistory === undefined) {
     syncHostHistory = (await getData(syncHostHistoryPrefix)) ?? []
 
-    // 清空1.0.0之前版本的同步历史
     if (syncHostHistory.length && typeof syncHostHistory[0] !== 'string') syncHostHistory = []
   }
   return syncHostHistory
@@ -525,7 +592,7 @@ export const addSyncHostHistory = async (host: string) => {
   let syncHostHistory = await getSyncHostHistory()
   if (syncHostHistory.some((h) => h == host)) return
   syncHostHistory.unshift(host)
-  if (syncHostHistory.length > 20) syncHostHistory = syncHostHistory.slice(0, 20) // 最多存储20个
+  if (syncHostHistory.length > 20) syncHostHistory = syncHostHistory.slice(0, 20)
   await saveData(syncHostHistoryPrefix, syncHostHistory)
 }
 export const removeSyncHostHistory = async (index: number) => {
@@ -534,22 +601,53 @@ export const removeSyncHostHistory = async (index: number) => {
 }
 
 let userApis: LX.UserApi.UserApiInfo[] = []
-export const getUserApiList = async (): Promise<LX.UserApi.UserApiInfo[]> => {
-  userApis = (await getData<LX.UserApi.UserApiInfo[]>(userApiPrefix)) ?? []
-  // 移除 1.7.1 及之前版本的脚本数据被意外存储到列表中的问题
+let userApisLoaded = false
+const hadSyncedUserApiIndex = async () => {
+  const { default: settingState } = require('@/store/setting/state') as typeof import('@/store/setting/state')
+  const setting = settingState.setting
+  if (!setting['sync.webdav.url']) return false
+  const { contentTarget, getRecord, hadStoredSources } = require('@/core/sync/webdavSharedState') as typeof import('@/core/sync/webdavSharedState')
+  return hadStoredSources((await getRecord<import('@/core/sync/webdavSharedState').StoredSourceMapping>(contentTarget(setting, 'user_apis.json'))).mapping)
+}
+export const getUserApiList = async (strict = false, expectStored?: boolean): Promise<LX.UserApi.UserApiInfo[]> => {
+  const stored = await getData<LX.UserApi.UserApiInfo[]>(userApiPrefix, strict)
+  if (strict && stored == null && (expectStored || userApis.length ||
+      (await getAllKeys()).some(key => key !== userApiPrefix && key.startsWith(userApiPrefix)) ||
+      (expectStored === undefined && await hadSyncedUserApiIndex()))) {
+    throw new Error('本地音源目录缺失')
+  }
+  const list = stored ?? []
+  if (!Array.isArray(list)) {
+    if (strict) throw new Error('本地音源目录无效')
+    userApis = []
+    userApisLoaded = false
+    return []
+  }
   let updated = false
-  for (const info of userApis) {
+  for (const info of list) {
     if ((info as LX.UserApi.UserApiInfo & { script?: string }).script != null) {
       delete (info as LX.UserApi.UserApiInfo & { script?: string }).script
       updated = true
     }
   }
-  if (updated) void saveData(userApiPrefix, userApis)
-  return [...userApis]
+  if (!strict) {
+    userApis = list
+    userApisLoaded = stored != null
+    if (updated) await saveData(userApiPrefix, userApis)
+  }
+  return [...list]
 }
-export const getUserApiScript = async (id: string): Promise<string> => {
-  const script = (await getData<string>(`${userApiPrefix}${id}`)) ?? ''
-  return script
+export const getUserApiScript = async (id: string, strict = false): Promise<string> => {
+  const script = await getData<string>(`${userApiPrefix}${id}`, strict)
+  if (strict && script != null && typeof script !== 'string') throw new Error('本地音源脚本无效')
+  return script ?? ''
+}
+
+// The UI may show an empty fallback, but a later edit must not persist it as the registry.
+const ensureUserApisLoaded = async () => {
+  if (userApisLoaded) return
+  userApis = await getUserApiList(true)
+  userApisLoaded = true
 }
 
 const INFO_NAMES = {
@@ -582,77 +680,54 @@ const matchInfo = (scriptInfo: string) => {
 
   return infos as Record<keyof typeof INFO_NAMES, string>
 }
-/** 解析自定义源脚本头部信息，失败时抛出异常 */
-export const parseUserApiScriptInfo = (
-  script: string
-): Record<keyof typeof INFO_NAMES, string> => {
+export const addUserApi = async (script: string): Promise<LX.UserApi.UserApiInfo | null> => {
   const result = /^\/\*[\S|\s]+?\*\//.exec(script)
   if (!result) throw new Error(global.i18n.t('user_api_add_failed_tip'))
 
-  const scriptInfo = matchInfo(result[0])
+  await ensureUserApisLoaded()
+  for (const { id } of userApis) {
+    if (await getUserApiScript(id) === script) return null
+  }
+
+  let scriptInfo = matchInfo(result[0])
+
   scriptInfo.name ||= `user_api_${new Date().toLocaleString()}`
-  return scriptInfo
-}
-/** 判断地址是否为可直接下载的脚本地址 */
-const isScriptUrl = (url: string) =>
-  /^https?:\/\/\S+$/i.test(url) && /\.js$/i.test(url.split(/[?#]/)[0])
-export const addUserApi = async (
-  script: string,
-  updateUrl?: string
-): Promise<LX.UserApi.UserApiInfo> => {
-  const scriptInfo = parseUserApiScriptInfo(script)
   const apiInfo: LX.UserApi.UserApiInfo = {
     id: `user_api_${Math.random().toString().substring(2, 5)}_${Date.now()}`,
     ...scriptInfo,
 
     allowShowUpdateAlert: true,
   }
-  if (updateUrl) apiInfo.updateUrl = updateUrl
-  // 本地导入时尝试从脚本头部的 homepage 识别更新地址
-  else if (isScriptUrl(apiInfo.homepage)) apiInfo.updateUrl = apiInfo.homepage
-  userApis.push(apiInfo)
+  const next = [...userApis, apiInfo]
   await saveDataMultiple([
-    [userApiPrefix, userApis],
+    [userApiPrefix, next],
     [`${userApiPrefix}${apiInfo.id}`, script],
   ])
-  return apiInfo
-}
-/** 覆盖自定义源脚本以更新到新版本，保留源 id 及更新弹窗设置 */
-export const updateUserApiScript = async (
-  id: string,
-  script: string,
-  updateUrl?: string
-): Promise<LX.UserApi.UserApiInfo> => {
-  const index = userApis.findIndex((api) => api.id == id)
-  if (index < 0) throw new Error('api not found')
-  const oldInfo = userApis[index]
-  const scriptInfo = parseUserApiScriptInfo(script)
-  const apiInfo: LX.UserApi.UserApiInfo = {
-    ...oldInfo,
-    ...scriptInfo,
-    id: oldInfo.id,
-    allowShowUpdateAlert: oldInfo.allowShowUpdateAlert,
-    updateUrl: updateUrl ?? oldInfo.updateUrl,
-  }
-  userApis.splice(index, 1, apiInfo)
-  await saveDataMultiple([
-    [userApiPrefix, userApis],
-    [`${userApiPrefix}${id}`, script],
-  ])
+  userApis = next
   return apiInfo
 }
 export const removeUserApi = async (ids: string[]) => {
-  if (!userApis) return []
-  const _ids: string[] = []
-  for (let index = userApis.length - 1; index > -1; index--) {
-    if (ids.includes(userApis[index].id)) {
-      _ids.push(`${userApiPrefix}${userApis[index].id}`)
-      userApis.splice(index, 1)
-      ids.splice(index, 1)
+  await ensureUserApisLoaded()
+
+  const removeMatched = () => {
+    const removedKeys: string[] = []
+    for (let index = userApis.length - 1; index > -1; index--) {
+      if (ids.includes(userApis[index].id)) {
+        removedKeys.push(`${userApiPrefix}${userApis[index].id}`)
+        userApis.splice(index, 1)
+      }
     }
+    return removedKeys
   }
+
+  let removedKeys = removeMatched()
+  if (!removedKeys.length) {
+    await getUserApiList()
+    removedKeys = removeMatched()
+  }
+  if (!removedKeys.length) return [...userApis]
   await saveData(userApiPrefix, userApis)
-  if (_ids.length) await removeDataMultiple(_ids)
+  await removeDataMultiple(removedKeys)
   return [...userApis]
 }
 export const setUserApiAllowShowUpdateAlert = async (id: string, enable: boolean) => {
@@ -660,6 +735,83 @@ export const setUserApiAllowShowUpdateAlert = async (id: string, enable: boolean
   if (!targetApi) return
   targetApi.allowShowUpdateAlert = enable
   await saveData(userApiPrefix, userApis)
+}
+export const setUserApiIgnoredUpdate = async (id: string, signature: string | null) => {
+  const targetApi = userApis?.find((api) => api.id == id)
+  if (!targetApi) return
+  targetApi.ignoredUpdateSignature = signature || undefined
+  await saveData(userApiPrefix, userApis)
+}
+
+// Replace the stored script of an existing user api and refresh its meta info.
+// The stored copy is only rewritten when the script content actually changed.
+export const replaceUserApiScript = async (
+  id: string,
+  script: string
+): Promise<{
+  changed: boolean
+  apiInfo: LX.UserApi.UserApiInfo
+  apiList: LX.UserApi.UserApiInfo[]
+}> => {
+  await ensureUserApisLoaded()
+  const targetApi = userApis?.find((api) => api.id == id)
+  if (!targetApi) throw new Error('API not found')
+  const result = /^\/\*[\S|\s]+?\*\//.exec(script)
+  if (!result) throw new Error(global.i18n.t('user_api_add_failed_tip'))
+
+  const currentScript = await getUserApiScript(id)
+  if (currentScript === script)
+    return { changed: false, apiInfo: { ...targetApi }, apiList: [...userApis] }
+
+  const scriptInfo = matchInfo(result[0])
+  scriptInfo.name ||= targetApi.name
+  for (const key of Object.keys(scriptInfo) as Array<keyof typeof scriptInfo>) {
+    if (!scriptInfo[key]) scriptInfo[key] = targetApi[key]
+  }
+  Object.assign(targetApi, scriptInfo)
+  await saveDataMultiple([
+    [userApiPrefix, userApis],
+    [`${userApiPrefix}${id}`, script],
+  ])
+  return { changed: true, apiInfo: { ...targetApi }, apiList: [...userApis] }
+}
+
+export const updateUserApiMeta = async (
+  id: string,
+  patch: { sourceUrl?: string; autoUpdate?: boolean }
+): Promise<LX.UserApi.UserApiInfo[]> => {
+  await ensureUserApisLoaded()
+  const targetApi = userApis?.find((api) => api.id == id)
+  if (!targetApi) return [...(userApis ?? [])]
+  if (patch.sourceUrl !== undefined) {
+    const trimmed = patch.sourceUrl.trim()
+    if (!trimmed) delete targetApi.sourceUrl
+    else targetApi.sourceUrl = normalizeUserApiUrl(trimmed)
+  }
+  if (patch.autoUpdate !== undefined) targetApi.autoUpdate = patch.autoUpdate
+  await saveData(userApiPrefix, userApis)
+  return [...userApis]
+}
+
+const stripLegacyScript = (list: LX.UserApi.UserApiInfo[]): LX.UserApi.UserApiInfo[] =>
+  list.map((api) => {
+    const { script, ...rest } = api as LX.UserApi.UserApiInfo & { script?: string }
+    void script
+    return rest as LX.UserApi.UserApiInfo
+  })
+
+export const replaceUserApiListCache = (list: LX.UserApi.UserApiInfo[]) => {
+  userApis = stripLegacyScript(list)
+  userApisLoaded = true
+  return [...userApis]
+}
+
+export const setUserApiList = async (list: LX.UserApi.UserApiInfo[]) => {
+  const next = stripLegacyScript(list)
+  await saveData(userApiPrefix, next)
+  userApis = next
+  userApisLoaded = true
+  return [...userApis]
 }
 
 export const getLastSelectQuality = async (): Promise<LX.Quality> => {
@@ -669,8 +821,12 @@ export const saveLastSelectQuality = async (quality: LX.Quality) => {
   await saveData(lastSelectQualityKey, quality)
 }
 
-export const getWyUidCache = async (hashedCookie: string): Promise<{ uid: string, vipType: number } | null> => {
-  const data = await getData<string | { uid: string, vipType: number }>(wyUidCachePrefix + hashedCookie)
+export const getWyUidCache = async (
+  hashedCookie: string
+): Promise<{ uid: string; vipType: number } | null> => {
+  const data = await getData<string | { uid: string; vipType: number }>(
+    wyUidCachePrefix + hashedCookie
+  )
   if (typeof data === 'string') return { uid: data, vipType: 0 }
   return data
 }
@@ -678,18 +834,13 @@ export const saveWyUidCache = async (hashedCookie: string, uid: string, vipType:
   await saveData(wyUidCachePrefix + hashedCookie, { uid, vipType })
 }
 
-export const getWyCookieRefreshTime = async (): Promise<number> => (await getData<number>(wyCookieRefreshTimeKey)) ?? 0
-export const saveWyCookieRefreshTime = async (time: number) => {
-  await saveData(wyCookieRefreshTimeKey, time)
-}
-
-const similarSongsCacheKey = storageDataPrefix.similarSongsCache;
-export interface DailyRecCacheItem {
+const similarSongsCacheKey = storageDataPrefix.similarSongsCache
+interface DailyRecCacheItem {
   dailySong: LX.Music.MusicInfoOnline
   similarSongs: LX.Music.MusicInfoOnline[]
   fetchStatus: 'pending' | 'fetched' | 'failed'
 }
-export interface DailyRecCache {
+interface DailyRecCache {
   dailyRecId: string
   items: DailyRecCacheItem[]
 }
@@ -698,24 +849,15 @@ export const getDailyRecCache = async (): Promise<DailyRecCache | null> => {
   return getData<DailyRecCache>(similarSongsCacheKey)
 }
 
-export const saveDailyRecCache = async (cache: DailyRecCache) => {
-  await saveData(similarSongsCacheKey, cache)
-}
-
-export const clearDailyRecCache = async () => {
-  await removeData(similarSongsCacheKey);
-};
-
 const playlistTypeKey = storageDataPrefix.playlistType
-let playlistType: 'local' | 'online'
+type PlaylistType = 'local' | 'wy' | 'tx' | 'kg'
+let playlistType: PlaylistType | undefined
 
-export const getPlaylistType = async (): Promise<'local' | 'online'> => {
-  playlistType ??= await getData<'local' | 'online'>(playlistTypeKey) ?? 'local'
+export const getPlaylistType = async (): Promise<PlaylistType> => {
+  playlistType ??= (await getData<PlaylistType>(playlistTypeKey)) ?? 'local'
   return playlistType
 }
-export const savePlaylistType = async (type: 'local' | 'online') => {
+export const savePlaylistType = async (type: PlaylistType) => {
   playlistType = type
   await saveData(playlistTypeKey, type)
 }
-
-

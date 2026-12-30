@@ -1,24 +1,13 @@
 {
+  "extends": "@react-native/typescript-config/tsconfig.json",
   "compilerOptions": {
     "module": "ESNext",
-    "moduleResolution": "bundler",
-    "jsx": "react-native",
-    "target": "ESNext",
-    "lib": ["ESNext"],
-    "allowJs": true,
-    "strict": true,
-    "esModuleInterop": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "types": ["react", "react-native", "react-native-background-timer", "react-native-vector-icons", "he"],
+    "types": ["react-native", "node"],
     "skipLibCheck": true,
     "baseUrl": "./",
     "paths": {
       "@/*": ["src/*"]
     }
   },
-  "include": ["src"],
-  "exclude": ["node_modules", "build", "dist"]
+  "exclude": ["node_modules", "build", "dist", "docs", "02-手机端-我爱听歌"]
 }

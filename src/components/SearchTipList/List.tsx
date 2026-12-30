@@ -1,8 +1,6 @@
 import { useState, forwardRef, useImperativeHandle, type Ref } from 'react'
 import { FlatList, type FlatListProps } from 'react-native'
 
-// import InsetShadow from 'react-native-inset-shadow'
-
 export type ItemT<T> = FlatListProps<T>['data']
 
 export type ListProps<T> = Pick<
@@ -32,6 +30,7 @@ const List = <T extends ItemT<T>>(props: ListProps<T>, ref: Ref<ListType<T>>) =>
     <FlatList
       removeClippedSubviews={true}
       keyboardShouldPersistTaps={'always'}
+      style={{ flex: 1 }}
       {...props}
       data={list}
     />

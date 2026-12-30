@@ -1,53 +1,45 @@
 import { memo, useMemo } from 'react'
 
-import { StyleSheet, View } from 'react-native'
-
-import SubTitle from '../../components/SubTitle'
-import CheckBox from '@/components/common/CheckBox'
-import type { I18n } from '@/lang'
-import { useI18n, langList } from '@/lang'
 import { setLanguage } from '@/core/common'
+import { langList, useI18n, type I18n } from '@/lang'
 import { useSettingValue } from '@/store/setting/hook'
+import AkRow from '../../prts/AkRow'
+import AkSeg from '../../prts/AkSeg'
 
-const useActive = (id: I18n['locale']) => {
-  const activeLangId = useSettingValue('common.langId')
-  const isActive = useMemo(() => activeLangId == id, [activeLangId, id])
-  return isActive
+const LANG_SHORT: Record<string, string> = {
+  'zh-cn': '简中',
+  'zh-tw': '繁中',
+  en: 'EN',
+  'en-us': 'EN',
 }
 
-const Item = ({ id, name }: { id: I18n['locale']; name: string }) => {
-  const isActive = useActive(id)
-  // const [toggleCheckBox, setToggleCheckBox] = useState(false)
+export default memo(({ last = false }: { last?: boolean }) => {
+  const t = useI18n()
+  const langId = useSettingValue('common.langId')
+
+  const options = useMemo(
+    () =>
+      langList.map(({ locale, name }) => ({
+        id: locale as string,
+        label: LANG_SHORT[locale as string] ?? name,
+      })),
+    []
+  )
+
   return (
-    <CheckBox
-      marginRight={8}
-      check={isActive}
-      label={name}
-      onChange={() => {
-        setLanguage(id)
-      }}
-      need
+    <AkRow
+      label={t('setting_basic_lang')}
+      last={last}
+      active
+      right={
+        <AkSeg
+          options={options}
+          activeId={langId ?? options[0]?.id ?? ''}
+          onSelect={(id) => {
+            setLanguage(id as I18n['locale'])
+          }}
+        />
+      }
     />
   )
-}
-
-export default memo(() => {
-  const t = useI18n()
-
-  return (
-    <SubTitle title={t('setting_basic_lang')}>
-      <View style={styles.list}>
-        {langList.map(({ locale, name }) => (
-          <Item name={name} id={locale} key={locale} />
-        ))}
-      </View>
-    </SubTitle>
-  )
-})
-
-const styles = StyleSheet.create({
-  list: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
 })

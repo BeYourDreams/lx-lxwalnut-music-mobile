@@ -8,20 +8,13 @@ declare namespace LX {
       sourceListId?: string
       // position?: number
       locationUpdateTime: number | null
+      origin?: 'created' | 'collected'
     }
 
-    interface SubscribedPlaylistInfo {
-      id: string | number
-      userId: string | number
-      name: string
-      coverImgUrl: string
-      trackCount: number
-      description?: string
-      creator?: {
-        nickname: string
-        userId: string | number
-      }
-      playCount?: number
+    interface CollectedListInfo extends UserListInfo {
+      origin: 'collected'
+      source: LX.OnlineSource
+      sourceListId: string
     }
 
     interface MyDefaultListInfo {
@@ -38,7 +31,7 @@ declare namespace LX {
 
     interface MyTempListInfo {
       id: 'temp'
-      name: '临时列表'
+      name: '播放列表'
       // list: LX.Music.MusicInfo[]
       // TODO: save default lists info
       meta: {
@@ -46,18 +39,7 @@ declare namespace LX {
       }
     }
 
-    type MyListInfo = (MyDefaultListInfo | MyLoveListInfo | UserListInfo) & {
-      // [fork] 网易云歌单数据（喜欢的音乐等）
-      creator?: {
-        nickname?: string
-        userId?: string | number
-      }
-      playCount?: number
-      trackCount?: number
-      coverImgUrl?: string
-      userId?: string | number
-      description?: string
-    }
+    type MyListInfo = MyDefaultListInfo | MyLoveListInfo | UserListInfo
 
     interface MyAllList {
       defaultList: MyDefaultListInfo
@@ -95,13 +77,7 @@ declare namespace LX {
     type ListActionRemove = string[]
     type ListActionUpdate = UserListInfo[]
     interface ListActionUpdatePosition {
-      /**
-       * 列表id
-       */
       ids: string[]
-      /**
-       * 位置
-       */
       position: number
     }
 

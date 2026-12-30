@@ -7,38 +7,58 @@ import android.util.Log;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.WritableMap;
 
-import java.util.Objects;
-
 public class JsHandler extends Handler {
   private final UtilsEvent utilsEvent;
+  private final String apiId;
 
-  JsHandler(Looper looper, UtilsEvent utilsEvent) {
+  JsHandler(Looper looper, UtilsEvent utilsEvent, String apiId) {
     super(looper);
     this.utilsEvent = utilsEvent;
+    this.apiId = apiId;
+  }
+
+  private WritableMap createParams(String action) {
+    WritableMap params = Arguments.createMap();
+    params.putString("action", action);
+    params.putString("apiId", apiId);
+    return params;
   }
 
   private void sendInitFailedEvent(String errorMessage) {
-    WritableMap params = Arguments.createMap();
-    params.putString("action", "init");
+    WritableMap params = createParams("init");
     params.putString("errorMessage", errorMessage);
     params.putString("data", "{ \"info\": null, \"status\": false, \"errorMessage\": \"Create JavaScript Env Failed\" }");
-    this.utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
+    utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
     sendLogEvent(new Object[]{"error", errorMessage});
   }
 
+  private int logForwardCount = 0;
+  private long logForwardWindowStart = 0L;
+  private static final int MAX_LOG_FORWARD_PER_SECOND = 20;
+
   private void sendLogEvent(Object[] data) {
-    WritableMap params = Arguments.createMap();
-    params.putString("action", "log");
+    long now = android.os.SystemClock.elapsedRealtime();
+    if (now - logForwardWindowStart >= 1000L) {
+      logForwardWindowStart = now;
+      logForwardCount = 0;
+    }
+    logForwardCount++;
+    if (logForwardCount > MAX_LOG_FORWARD_PER_SECOND) {
+      if (logForwardCount == MAX_LOG_FORWARD_PER_SECOND + 1) {
+        Log.w("UserApi Log", "log rate limit exceeded, dropping to JS (logcat still full)");
+      }
+      return;
+    }
+    WritableMap params = createParams("log");
     params.putString("type", (String) data[0]);
-    params.putString("log", (String) data[1]);
-    this.utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
+    params.putString("data", (String) data[1]);
+    utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
   }
 
   private void sendActionEvent(String action, String data) {
-    WritableMap params = Arguments.createMap();
-    params.putString("action", action);
+    WritableMap params = createParams(action);
     params.putString("data", data);
-    this.utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
+    utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
   }
 
   @Override
@@ -51,7 +71,6 @@ public class JsHandler extends Handler {
       case HandlerWhat.ACTION:
         Object[] action = (Object[]) msg.obj;
         sendActionEvent((String) action[0], (String) action[1]);
-        // Log.d("UserApi [api call]", "action: " + action[0]);
         break;
       case HandlerWhat.LOG:
         sendLogEvent((Object[]) msg.obj);

@@ -4,6 +4,10 @@ import Menu, { type Menus, type MenuType, type Position } from '@/components/com
 import { hasDislike } from '@/core/dislikeList'
 import { existsFile } from '@/utils/fs'
 import { useSettingValue } from '@/store/setting/hook'
+import { LIST_IDS } from '@/config/constant'
+import TrackDossierPanel, {
+  type TrackDossierPanelType,
+} from '@/screens/PlayDetail/components/TrackDossierPanel'
 
 export interface SelectInfo {
   musicInfo: LX.Music.MusicInfo
@@ -12,7 +16,6 @@ export interface SelectInfo {
   listId: string
   single: boolean
 }
-const initSelectInfo = {}
 
 export interface ListMenuProps {
   // onPlay: (selectInfo: SelectInfo) => void
@@ -31,6 +34,7 @@ export interface ListMenuProps {
   onDislikeMusic: (selectInfo: SelectInfo) => void
   onRemove: (selectInfo: SelectInfo) => void
   onPlayMv: (selectInfo: SelectInfo) => void
+  onClearCache: (selectInfo: SelectInfo) => void
 }
 export interface ListMenuType {
   show: (selectInfo: SelectInfo, position: Position) => void
@@ -47,25 +51,24 @@ export default forwardRef<ListMenuType, ListMenuProps>((props, ref) => {
   const t = useI18n()
   const [visible, setVisible] = useState(false)
   const menuRef = useRef<MenuType>(null)
+  const dossierRef = useRef<TrackDossierPanelType>(null)
   const [selectInfo, setSelectInfo] = useState<SelectInfo | null>(null)
   const [menus, setMenus] = useState<Menus>([])
 
   const menuPlayLater = useSettingValue('menu.playLater')
   const menuShare = useSettingValue('menu.share')
   const menuPlayMV = useSettingValue('menu.playMV')
-  const menuSongDetail = useSettingValue('menu.songDetail')
   const menuDislike = useSettingValue('menu.dislike')
 
-
-  const menuSetting = useMemo(() => ({
-    playLater: menuPlayLater,
-    share: menuShare,
-    playMV: menuPlayMV,
-    songDetail: menuSongDetail,
-    dislike: menuDislike,
-  }), [
-    menuPlayLater, menuShare, menuPlayMV, menuSongDetail, menuDislike,
-  ])
+  const menuSetting = useMemo(
+    () => ({
+      playLater: menuPlayLater,
+      share: menuShare,
+      playMV: menuPlayMV,
+      dislike: menuDislike,
+    }),
+    [menuPlayLater, menuShare, menuPlayMV, menuDislike]
+  )
 
   useImperativeHandle(ref, () => ({
     show(info, position) {
@@ -84,35 +87,56 @@ export default forwardRef<ListMenuType, ListMenuProps>((props, ref) => {
   useEffect(() => {
     if (!selectInfo) return
 
-    const buildMenu = async() => {
+    const buildMenu = async () => {
       const musicInfo = selectInfo.musicInfo
+      const isTempList = selectInfo.listId === LIST_IDS.TEMP
       const menu: Menus[number][] = []
 
+      if (isTempList) {
+        if (menuSetting.playLater) menu.push({ action: 'playLater', label: t('play_later') })
+        if (menuSetting.share) menu.push({ action: 'copyName', label: t('copy_name') })
+        menu.push({ action: 'remove', label: t('delete') })
+        setMenus(menu)
+        return
+      }
+
       if (menuSetting.playLater) menu.push({ action: 'playLater', label: t('play_later') })
-      menu.push({ action: 'download', label: t('download') })
+      if (musicInfo.source != 'local') menu.push({ action: 'download', label: t('download') })
       menu.push({ action: 'add', label: t('add_to') })
       menu.push({ action: 'move', label: t('move_to') })
       menu.push({ action: 'changePosition', label: t('change_position') })
       menu.push({ action: 'toggleSource', label: t('toggle_source') })
       if (menuSetting.share) menu.push({ action: 'copyName', label: t('copy_name') })
-      if (menuSetting.songDetail) {
-        menu.push({
-          action: 'musicSourceDetail',
-          disabled: musicInfo.source == 'local',
-          label: t('music_source_detail'),
-        })
-      }
+      menu.push({ action: 'trackDossier', label: t('track_detail') })
 
       if (musicInfo.source === 'wy') {
         menu.push({ action: 'artistDetail', label: t('artist_detail') })
         menu.push({ action: 'albumDetail', label: t('album_detail') })
-        menu.push({ action: 'similarSongs', label: '相似歌曲' })
+        menu.push({ action: 'similarSongs', label: global.i18n.t('similar_songs') })
         if (musicInfo.meta.mv && menuSetting.playMV) {
-          menu.push({ action: 'playMv', label: '播放MV' })
+          menu.push({ action: 'playMv', label: global.i18n.t('play_mv') })
         }
       }
 
-      if (menuSetting.dislike) menu.push({ action: 'dislike', disabled: hasDislike(musicInfo), label: t('dislike') })
+      if (musicInfo.source === 'tx') {
+        menu.push({ action: 'artistDetail', label: t('artist_detail') })
+        menu.push({ action: 'albumDetail', label: t('album_detail') })
+        if (musicInfo.meta.vid && menuSetting.playMV) {
+          menu.push({ action: 'playMv', label: global.i18n.t('play_mv') })
+        }
+      }
+
+      if (musicInfo.source === 'kg') {
+        menu.push({ action: 'artistDetail', label: t('artist_detail') })
+        menu.push({ action: 'albumDetail', label: t('album_detail') })
+        if (menuSetting.playMV) {
+          menu.push({ action: 'playMv', label: global.i18n.t('play_mv') })
+        }
+      }
+
+      if (menuSetting.dislike)
+        menu.push({ action: 'dislike', disabled: hasDislike(musicInfo), label: t('dislike') })
+      menu.push({ action: 'clearCache', label: t('clear_music_cache') })
       menu.push({ action: 'remove', label: t('delete') })
 
       if (musicInfo.source == 'local') {
@@ -133,25 +157,74 @@ export default forwardRef<ListMenuType, ListMenuProps>((props, ref) => {
     const info = selectInfo
     if (!info) return
     switch (action) {
-      case 'playLater': props.onPlayLater(info); break
-      case 'download': props.onDownload(info); break
-      case 'add': props.onAdd(info); break
-      case 'move': props.onMove(info); break
-      case 'editMetadata': props.onEditMetadata(info); break
-      case 'copyName': props.onCopyName(info); break
-      case 'changePosition': props.onChangePosition(info); break
-      case 'toggleSource': props.onToggleSource(info); break
-      case 'artistDetail': props.onArtistDetail(info); break
-      case 'albumDetail': props.onAlbumDetail(info); break
-      case 'similarSongs': props.onSimilarSongs(info); break
-      case 'dislike': props.onDislikeMusic(info); break
-      case 'musicSourceDetail': props.onMusicSourceDetail(info); break
-      case 'remove': props.onRemove(info); break
-      case 'playMv': props.onPlayMv(info); break
+      case 'playLater':
+        props.onPlayLater(info)
+        break
+      case 'download':
+        props.onDownload(info)
+        break
+      case 'add':
+        props.onAdd(info)
+        break
+      case 'move':
+        props.onMove(info)
+        break
+      case 'editMetadata':
+        props.onEditMetadata(info)
+        break
+      case 'copyName':
+        props.onCopyName(info)
+        break
+      case 'changePosition':
+        props.onChangePosition(info)
+        break
+      case 'toggleSource':
+        props.onToggleSource(info)
+        break
+      case 'artistDetail':
+        props.onArtistDetail(info)
+        break
+      case 'albumDetail':
+        props.onAlbumDetail(info)
+        break
+      case 'similarSongs':
+        props.onSimilarSongs(info)
+        break
+      case 'dislike':
+        props.onDislikeMusic(info)
+        break
+      case 'clearCache':
+        props.onClearCache(info)
+        break
+      case 'musicSourceDetail':
+        props.onMusicSourceDetail(info)
+        break
+      case 'trackDossier':
+        dossierRef.current?.show(info.musicInfo, info.index)
+        break
+      case 'remove':
+        props.onRemove(info)
+        break
+      case 'playMv':
+        props.onPlayMv(info)
+        break
       default:
         break
     }
   }
 
-  return visible ? <Menu ref={menuRef} menus={menus} onPress={handleMenuPress} /> : null
+  return (
+    <>
+      {visible ? (
+        <Menu
+          ref={menuRef}
+          menus={menus}
+          onPress={handleMenuPress}
+          presentation="sheet"
+          musicInfo={selectInfo?.musicInfo}
+        />
+      ) : null}
+      <TrackDossierPanel ref={dossierRef} />
+    </>
+  )
 })

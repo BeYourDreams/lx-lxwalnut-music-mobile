@@ -1,35 +1,25 @@
 import { memo } from 'react'
-import { View } from 'react-native'
+import { updateSetting } from '@/core/common'
+import { setShowDesktopLyricToggleAnima } from '@/core/desktopLyric'
 import { useSettingValue } from '@/store/setting/hook'
 import { useI18n } from '@/lang'
-import { createStyle } from '@/utils/tools'
+import SwitchRow from './SwitchRow'
 
-import CheckBoxItem from '../../components/CheckBoxItem'
-import { setShowDesktopLyricToggleAnima } from '@/core/desktopLyric'
-import { updateSetting } from '@/core/common'
-
-export default memo(() => {
+export default memo(({ last = false }: { last?: boolean }) => {
   const t = useI18n()
-  const showToggleAnima = useSettingValue('desktopLyric.showToggleAnima')
-  const update = (showToggleAnima: boolean) => {
-    void setShowDesktopLyricToggleAnima(showToggleAnima).then(() => {
-      updateSetting({ 'desktopLyric.showToggleAnima': showToggleAnima })
-    })
-  }
+  const value = useSettingValue('desktopLyric.showToggleAnima')
 
   return (
-    <View style={styles.content}>
-      <CheckBoxItem
-        check={showToggleAnima}
-        onChange={update}
-        label={t('setting_lyric_desktop_toggle_anima')}
-      />
-    </View>
+    <SwitchRow
+      label={t('setting_lyric_desktop_toggle_anima')}
+      labelEn="Toggle Animation"
+      value={value}
+      last={last}
+      onChange={(next) => {
+        void setShowDesktopLyricToggleAnima(next).then(() => {
+          updateSetting({ 'desktopLyric.showToggleAnima': next })
+        })
+      }}
+    />
   )
-})
-
-const styles = createStyle({
-  content: {
-    marginTop: 5,
-  },
 })

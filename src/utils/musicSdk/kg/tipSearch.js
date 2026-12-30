@@ -15,12 +15,10 @@ export default {
         },
       }
     )
-    return this.requestObj.then((body) => {
-      return body[0].RecordDatas
-    })
+    return this.requestObj.then((body) => body?.[0]?.RecordDatas ?? [])
   },
   handleResult(rawData) {
-    return rawData.map((info) => info.HintInfo)
+    return (rawData || []).map((info) => info.HintInfo)
   },
   async search(str) {
     return this.tipSearchBySong(str).then((result) => this.handleResult(result))
